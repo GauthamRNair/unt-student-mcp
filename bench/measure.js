@@ -218,6 +218,8 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
         await timeCall(client, spans, list);
         samples.push({ name: "list_courses, past courses hidden", ...(await timeCall(client, spans, list)) });
         unt.site.canvas = usual;
+        // Real lists don't switch back and forth, so let the server see the usual one again first.
+        await timeCall(client, spans, list);
       }
     }
     const cpu = inspector && (await inspector.post("Profiler.stop")).profile;
