@@ -4,6 +4,7 @@ import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 
 const POLL_MS = 500;
+const HIDDEN_POLL_MS = 100;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
@@ -199,7 +200,7 @@ export class Session {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
       this.#forgetHttp();
-      this.#signedIn.set(source.name, page.url());
+      this.#signedIn.set(source.name, { address: page.url(), value });
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
@@ -231,34 +232,41 @@ export class Session {
       this.#discard(browser);
     }, this.#options.idleTimeout);
     timer.unref();
-    this.#idle = { browser, timer };
+    // The next read's page is opened ahead of time. It stays blank and has no cookies until then.
+    const blank = this.#openPage(browser, { headless: true });
+    // A failure shows up when the page is needed.
+    blank.catch(() => {});
+    this.#idle = { browser, timer, blank };
+  }
+
+  async #openPage(browser, { headless }) {
+    const context = await browser.newContext({ viewport: headless ? undefined : null });
+    await this.#options.prepare(context, { headless });
+    return { browser, context, page: await context.newPage() };
   }
 
   #takeIdle() {
     const idle = this.#idle;
     this.#idle = null;
     clearTimeout(idle?.timer);
-    return idle?.browser;
+    return idle;
   }
 
   // A browser can start and then never open a page. That one is given up on, and
   // the second try gets a different browser if there is one.
   async #openBrowser({ headless }) {
-    const { launch, prepare, blankPageTimeout } = this.#options;
+    const { launch, blankPageTimeout } = this.#options;
     let kept = headless ? this.#takeIdle() : null;
     for (let tries = 0; tries < 2; ) {
-      const browser = kept ?? (await launch({ headless }));
       const wasKept = Boolean(kept);
+      const { browser, blank } = kept ?? { browser: await launch({ headless }) };
       kept = null;
       if (!wasKept) tries += 1;
       this.#browsers.add(browser);
       const open = async () => {
-        const context = await browser.newContext({
-          storageState: this.#cookies,
-          viewport: headless ? undefined : null,
-        });
-        await prepare(context, { headless });
-        return { browser, context, page: await context.newPage() };
+        const ready = await (blank ?? this.#openPage(browser, { headless }));
+        if (this.#cookies) await ready.context.setStorageState(this.#cookies);
+        return ready;
       };
       let opened;
       try {
@@ -279,7 +287,8 @@ export class Session {
 
   async #poll(page, source, { headless, deadline }) {
     const site = hostOf(source.url);
-    const read = source.createReader();
+    const last = this.#signedIn.get(source.name);
+    const read = source.createReader(last?.value);
     let awaySince = null;
     // Goes from start to asked, submitted, returned and away. Redirects alone can't
     // show a loop: Canvas passes through its own site on the way to the login page.
@@ -295,7 +304,7 @@ export class Session {
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
-    const reopened = headless && source.reopen && this.#signedIn.get(source.name);
+    const reopened = headless && source.reopen && last?.address;
     await this.#open(page, source, reopened || source.url);
     while (Date.now() < deadline) {
       let value;
@@ -325,7 +334,7 @@ export class Session {
       if (headless && awaySince && Date.now() - awaySince > REDIRECT_MS) {
         throw new SignInRequired(`${source.name} needs a sign-in.`);
       }
-      await page.waitForTimeout(POLL_MS);
+      await page.waitForTimeout(headless ? HIDDEN_POLL_MS : POLL_MS);
     }
 
     if (headless && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);

@@ -9,6 +9,10 @@ const CLASSES =
   "?GMenu=SSR_STUDENT_FL&GComp=SSR_START_PAGE_FL&GPage=SSR_START_PAGE_FL&scname=CS_SSR_MANAGE_CLASSES_NAV";
 
 const EMPTY_AFTER_MS = 10_000;
+// How long the list must stay the same to count as complete.
+const SETTLED_MS = 500;
+// A list that matches the last complete one only needs a second look.
+const SAME_AS_LAST_MS = 100;
 
 // Runs in the page.
 function readClasses() {
@@ -74,11 +78,12 @@ function checked({ term, classes, notices }) {
   return { term, classes: classes.map((c) => ({ ...c, sections: c.sections.map(withDates) })), notices };
 }
 
-function createReader() {
+function createReader(last) {
   let openedLogin = false;
   let reopened = 0;
   let arrivedAt = null;
   let previous = null;
+  let unchangedSince = null;
 
   return async (page) => {
     const url = new URL(page.url());
@@ -101,10 +106,16 @@ function createReader() {
 
     // The list fills in after the page loads, so wait until it stops changing.
     arrivedAt ??= Date.now();
-    const current = JSON.stringify(schedule.classes);
-    const settled = current === previous;
+    const current = JSON.stringify(schedule);
+    if (current !== previous) unchangedSince = Date.now();
     previous = current;
-    if (schedule.classes.length) return settled ? checked(schedule) : null;
+    if (schedule.classes.length) {
+      const unchangedFor = Date.now() - unchangedSince;
+      if (unchangedFor < SAME_AS_LAST_MS) return null;
+      const result = checked(schedule);
+      const same = JSON.stringify(result) === JSON.stringify(last);
+      return same || unchangedFor >= SETTLED_MS ? result : null;
+    }
     return Date.now() - arrivedAt > EMPTY_AFTER_MS ? checked(schedule) : null;
   };
 }
