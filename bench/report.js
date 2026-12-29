@@ -45,7 +45,7 @@ function flameGraph(cpu) {
     const inner = box.children.sort((a, b) => b.total - a.total).map((child) => draw(child, box.total)).join("");
     return `<div class="box" style="width:${((box.total / parent) * 100).toFixed(2)}%"><b class="${box.ours ? "ours" : ""}" title="${escape(label)}">${escape(box.name)}</b><div class="row">${inner}</div></div>`;
   };
-  return `<p>${Math.round(root.total)} ms of CPU time over all repeat calls, including a little from the test itself. Wider means more time. Darker boxes are this project's code. Hover for details.</p><div class="flame">${draw(root, root.total)}</div>`;
+  return `<p>${Math.round(root.total)} ms of CPU time over all repeat calls, including a little from the test itself. Each box sits on the one that called it, and wider means more time. Darker boxes are this project's code. Hover for details.</p><div class="flame">${draw(root, root.total)}</div>`;
 }
 
 export function htmlReport({ samples, cpu, rows, phases, setup }) {
@@ -73,10 +73,10 @@ export function htmlReport({ samples, cpu, rows, phases, setup }) {
   .lane i { position: absolute; top: 0; bottom: 0; }
   .lane em { position: absolute; right: 6px; font-size: 12px; font-style: normal; }
   .flame { overflow-x: auto; }
-  .box { flex: none; min-width: 0; }
-  .box b { display: block; height: 17px; overflow: hidden; white-space: nowrap; font: 11px/17px ui-monospace, monospace; padding-left: 2px; background: var(--box); border: solid light-dark(#fff, #181818); border-width: 0 1px 1px 0; box-sizing: border-box; }
+  .box { flex: none; min-width: 0; display: flex; flex-direction: column-reverse; }
+  .box b { display: block; flex: none; height: 17px; overflow: hidden; white-space: nowrap; font: 11px/17px ui-monospace, monospace; padding-left: 2px; background: var(--box); border: solid light-dark(#fff, #181818); border-width: 0 1px 1px 0; box-sizing: border-box; }
   .box b.ours { background: var(--ours); }
-  .row { display: flex; }
+  .row { display: flex; align-items: flex-end; }
 </style>
 <h1>UNT Student MCP speed</h1><p>${escape(setup)}</p>${table}
 <h2>Where an average repeat call goes</h2>${breakdown}
