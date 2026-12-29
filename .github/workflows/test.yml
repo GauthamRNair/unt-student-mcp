@@ -24,15 +24,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm audit --omit=dev
-      - name: Install from a package and start it
+      - name: Install as the README describes
         run: |
-          npm install --global "$(npm pack --silent)"
+          git config --global url."https://x-access-token:$TOKEN@github.com/".insteadOf "https://github.com/"
+          npm install --global "git+https://github.com/$GITHUB_REPOSITORY.git#$GITHUB_SHA"
           unt-student-mcp --check
-          node test/installed.js node "$(npm root --global)/unt-student-mcp/src/index.js"
-      - name: Run the install command from the README
-        run: |
-          git config --global url."https://x-access-token:$TOKEN@github.com/".insteadOf "ssh://git@github.com/"
-          npx -y "github:$GITHUB_REPOSITORY#$GITHUB_SHA" --check
+          node test/installed.js unt-student-mcp
         env:
           TOKEN: ${{ github.token }}
   extension:

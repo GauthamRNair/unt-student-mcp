@@ -28,10 +28,11 @@ Download `unt-student-mcp.mcpb` from the [latest release](https://github.com/Gau
 
 These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com). While this repository is private, Git also has to be signed in to a GitHub account that can see it.
 
-First, run this in a terminal. It downloads the server, which can take a minute, and confirms that a supported browser is found:
+First, install the server and confirm that it finds a supported browser:
 
 ```sh
-npx -y github:GauthamRNair/unt-student-mcp --check
+npm install --global git+https://github.com/GauthamRNair/unt-student-mcp.git
+unt-student-mcp --check
 ```
 
 Then add it to your app.
@@ -39,13 +40,13 @@ Then add it to your app.
 **Claude Code**
 
 ```sh
-claude mcp add --scope user unt-student -- npx -y github:GauthamRNair/unt-student-mcp
+claude mcp add --scope user unt-student -- unt-student-mcp
 ```
 
 **Codex**
 
 ```sh
-codex mcp add unt-student -- npx -y github:GauthamRNair/unt-student-mcp
+codex mcp add unt-student -- unt-student-mcp
 ```
 
 **Cursor, Windsurf and most other clients** use this JSON in their MCP settings:
@@ -54,14 +55,15 @@ codex mcp add unt-student -- npx -y github:GauthamRNair/unt-student-mcp
 {
   "mcpServers": {
     "unt-student": {
-      "command": "npx",
-      "args": ["-y", "github:GauthamRNair/unt-student-mcp"]
+      "command": "unt-student-mcp"
     }
   }
 }
 ```
 
-VS Code uses the same entry, but under `"servers"` instead of `"mcpServers"`. If a client on Windows can't start `npx`, set the command to `cmd` and put `"/c", "npx"` at the start of `args`.
+VS Code uses the same entry, but under `"servers"` instead of `"mcpServers"`. If a client on Windows can't start it, set `command` to `cmd` and add `"args": ["/c", "unt-student-mcp"]`.
+
+To update later, run the `npm install` command again.
 
 ## Signing in
 

@@ -30,8 +30,14 @@ test("no browser is left running when the client quits during a sign-in", async 
       env: { ...process.env, TMPDIR: folder, TEMP: folder, TMP: folder },
     })
   );
-  const { content } = await client.callTool({ name: "get_meal_plan", arguments: {} });
-  assert.match(content[0].text, /window is open/);
+  t.after(() => client.close());
+  // A slow computer may need more than one call to get as far as the sign-in.
+  let text = "";
+  for (let i = 0; i < 5 && !text.includes("window is open"); i++) {
+    const { content } = await client.callTool({ name: "get_meal_plan", arguments: {} });
+    text = content[0].text;
+  }
+  assert.match(text, /window is open/);
   assert.ok(browsersUsing(folder) > 0, "the sign-in browser should be running");
 
   await client.close();

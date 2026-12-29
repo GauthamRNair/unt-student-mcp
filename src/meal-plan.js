@@ -41,7 +41,7 @@ function readAccounts() {
 }
 
 export const mealPlan = {
-  name: "the UNT meal plan site",
+  name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
   createReader: () => async (page) => {
     const url = new URL(page.url());
@@ -50,7 +50,7 @@ export const mealPlan = {
     const accounts = await page.evaluate(readAccounts);
     if (!accounts.length) return null;
     if (accounts.every((account) => account.balance === null)) {
-      throw new UntError("The meal plan site opened, but no balance could be found on the page. The page may have changed.");
+      throw new UntError("UNT Meal Plans opened, but no balance could be found on the page. The page may have changed.");
     }
     return accounts.map((account) => ({
       ...account,

@@ -12,7 +12,7 @@ test("slow sign-in: the call returns early and a later call gets the data", asyn
     replyWithin: 6000,
     onWindow: (page) => new Promise((resolve) => (finish = () => resolve(signInByHand(page)))),
   });
-  await assert.rejects(session.read(mealPlan), /window is open.*meal plan/);
+  await assert.rejects(session.read(mealPlan), /window is open.*UNT Meal Plans/);
   finish();
   assert.equal((await session.read(mealPlan)).length, 2);
   assert.equal(windows.length, 1);

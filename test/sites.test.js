@@ -79,7 +79,7 @@ test("canvas: outages and rate limits are retried, then explained, without a sig
 test("a site that is down or unreachable is named", async (t) => {
   const { session, unt, windows } = setup(t);
   unt.site.down = "mealplans.unt.edu";
-  await assert.rejects(session.read(mealPlan), /meal plan site is having problems \(HTTP 503\)/);
+  await assert.rejects(session.read(mealPlan), /UNT Meal Plans is having problems \(HTTP 503\)/);
   unt.site.offline = "my.unt.edu";
   await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
   assert.equal(windows.length, 0);
