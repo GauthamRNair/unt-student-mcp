@@ -1,7 +1,8 @@
 import { addDays, toIso } from "./dates.js";
+import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
-import { getDirectly, mealPlan, readAccounts } from "./meal-plan.js";
+import { mealPlan, readAccounts } from "./meal-plan.js";
 
 const REQUEST_MS = 15_000;
 // The Flex account's number on the site, for when no page mentions one.
@@ -139,7 +140,7 @@ export const mealPlanHistory = ({ start, end }) => ({
   ...mealPlan,
   checkDirect: false,
   readDirectly: async (http, { address, plans }) => {
-    const get = (url) => getDirectly(http, url);
+    const get = (url) => getPage(http, mealPlan.name, url);
     const front = get(address);
     const reading = readStatements({ address, front, get, start, end, expected: plans.get("statements") });
     const [page, { ids, statements }] = await Promise.all([front, reading]);

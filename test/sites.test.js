@@ -298,3 +298,24 @@ test("canvas: calls made together share one session check, and the next call che
   unt.site.expired = true;
   assert.equal((await read()).result.id, 11);
 });
+
+test("schedule: later reads need no browser, and still see changes", async (t) => {
+  const { session, unt, windows } = setup(t);
+  const first = await session.read(classSchedule);
+  const pages = () => unt.visited.length;
+  let before = pages();
+  assert.deepEqual(await session.read(classSchedule), first);
+  assert.equal(pages() - before, 1);
+  unt.site.schedule = `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0">EXAM 3000 Swapped</a>
+    <table><tr id="STDNT_ENRL_SSVW$0_row_0"><td>Section 001 - Class Nbr 1009</td></tr></table>`;
+  before = pages();
+  assert.deepEqual((await session.read(classSchedule)).classes.map((c) => c.course), ["EXAM 3000"]);
+  assert.equal(pages() - before, 1);
+  // An empty list could still be filling in, so the browser looks at it for longer.
+  unt.site.schedule = '<span id="TERM_VAL_TBL_DESCR">2030 Fall</span>';
+  assert.deepEqual((await session.read(classSchedule)).classes, []);
+  unt.site.schedule = undefined;
+  unt.site.expired = true;
+  assert.deepEqual(await session.read(classSchedule), first);
+  assert.equal(windows.length, 2);
+});
