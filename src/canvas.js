@@ -169,7 +169,7 @@ export const canvas = (query, key) => ({
   name: "Canvas",
   query,
   url: `${HOME}${API}users/self`,
-  readDirectly: async (http, plans) => {
+  readDirectly: async (http, { plans }) => {
     const send = limited(http, fetchDirectly(http));
     // Canvas shows some courses to anyone, so an answer alone doesn't prove the session is still good.
     const check = createApi(send).get(`${API}users/self`);
