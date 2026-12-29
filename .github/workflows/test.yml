@@ -8,9 +8,14 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -19,3 +24,26 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm audit --omit=dev
+      - name: Install from a package and start it
+        run: |
+          npm install --global "$(npm pack --silent)"
+          unt-student-mcp --check
+          node test/installed.js node "$(npm root --global)/unt-student-mcp/src/index.js"
+      - name: Run the install command from the README
+        run: |
+          git config --global url."https://x-access-token:$TOKEN@github.com/".insteadOf "ssh://git@github.com/"
+          npx -y "github:$GITHUB_REPOSITORY#$GITHUB_SHA" --check
+        env:
+          TOKEN: ${{ github.token }}
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run bundle
+      - run: unzip -q dist/unt-student-mcp.mcpb -d "$RUNNER_TEMP/extension"
+      - run: node test/installed.js node "$RUNNER_TEMP/extension/src/index.js"

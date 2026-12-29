@@ -1,3 +1,6 @@
+import { toIso } from "./dates.js";
+import { UntError } from "./errors.js";
+
 const HOME = "https://my.unt.edu";
 const LOGIN = `${HOME}/psp/ps/?cmd=login&languageCd=ENG`;
 // The page behind the "Classes & Enrollment" tile.
@@ -58,6 +61,19 @@ function readClasses() {
   };
 }
 
+function checked({ term, classes, notices }) {
+  if (!term && !classes.length) {
+    throw new UntError(
+      "myUNT opened, but it didn't show a class list. It may be asking the user to choose a term, or the page may have changed."
+    );
+  }
+  if (classes.length && classes.every((c) => !c.sections.length)) {
+    throw new UntError("myUNT listed classes, but their sections could not be read. The page may have changed.");
+  }
+  const withDates = (section) => ({ ...section, start: toIso(section.start), end: toIso(section.end) });
+  return { term, classes: classes.map((c) => ({ ...c, sections: c.sections.map(withDates) })), notices };
+}
+
 function createReader() {
   let openedLogin = false;
   let reopened = 0;
@@ -88,8 +104,8 @@ function createReader() {
     const current = JSON.stringify(schedule.classes);
     const settled = current === previous;
     previous = current;
-    if (schedule.classes.length) return settled ? schedule : null;
-    return Date.now() - arrivedAt > EMPTY_AFTER_MS ? schedule : null;
+    if (schedule.classes.length) return settled ? checked(schedule) : null;
+    return Date.now() - arrivedAt > EMPTY_AFTER_MS ? checked(schedule) : null;
   };
 }
 

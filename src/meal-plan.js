@@ -1,3 +1,6 @@
+import { toIso } from "./dates.js";
+import { UntError } from "./errors.js";
+
 const HOME = "https://mealplans.unt.edu";
 
 // Runs in the page.
@@ -11,7 +14,7 @@ function readAccounts() {
   };
   const amount = (value) => {
     if (/unlimited/i.test(value)) return "Unlimited";
-    const match = /-?\$?[\d,]+(\.\d+)?/.exec(value);
+    const match = /-?\$?\d[\d,]*(\.\d+)?/.exec(value);
     return match ? Number(match[0].replace(/[$,]/g, "")) : null;
   };
 
@@ -45,6 +48,13 @@ export const mealPlan = {
     if (url.origin !== HOME || url.pathname !== "/index.php") return null;
     await page.waitForLoadState("load");
     const accounts = await page.evaluate(readAccounts);
-    return accounts.length ? accounts : null;
+    if (!accounts.length) return null;
+    if (accounts.every((account) => account.balance === null)) {
+      throw new UntError("The meal plan site opened, but no balance could be found on the page. The page may have changed.");
+    }
+    return accounts.map((account) => ({
+      ...account,
+      transactions: account.transactions.map((t) => ({ ...t, when: toIso(t.when) })),
+    }));
   },
 };

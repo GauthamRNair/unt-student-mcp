@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchBrowser } from "../src/browser.js";
+import { canvas, listCourses } from "../src/canvas.js";
+import { mealPlan } from "../src/meal-plan.js";
+import { classSchedule } from "../src/schedule.js";
+import { json } from "./helpers/fake-unt.js";
+import { setup } from "./helpers/setup.js";
+
+test("meal plan: signs in once, then reuses the session", async (t) => {
+  const { session, windows } = setup(t, { launch: () => launchBrowser({ headless: true }) });
+  const accounts = await session.read(mealPlan);
+  assert.deepEqual(accounts, [
+    {
+      name: "Flex",
+      balance: 1234.5,
+      transactions: [
+        { when: "2030-01-12T12:01", description: "Example Cafe & Grill", amount: -8.25 },
+        { when: "2030-01-11T09:30", description: "Example Market", amount: -3 },
+      ],
+    },
+    { name: "Meal Swipes", balance: "Unlimited", transactions: [] },
+  ]);
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(windows.length, 1);
+});
+
+test("schedule: reads classes, sections and notices", async (t) => {
+  const { session, unt } = setup(t);
+  const { term, classes, notices } = await session.read(classSchedule);
+  assert.equal(term, "2030 Spring");
+  assert.deepEqual(classes.map((c) => [c.course, c.title, c.status, c.units, c.sections.length]), [
+    ["EXAM 1000", "INTRO TO EXAMPLES", "Enrolled", 3, 2],
+    ["EXAM 2000", "EXAMPLE LAB", "Enrolled", 1, 1],
+  ]);
+  assert.equal(classes[0].sections[0].days, null);
+  assert.deepEqual(classes[0].sections[1], {
+    section: "205",
+    class_number: "1002",
+    days: "Monday Wednesday",
+    times: "2:00PM to 3:20PM",
+    room: "HALL 101",
+    start: "2030-01-14",
+    end: "2030-05-10",
+  });
+  assert.deepEqual(notices, [{ class_number: "1002", text: "Class removed: EXAM 1000 was removed." }]);
+  const opened = new Set(unt.visited.map((path) => path.split("/").pop()));
+  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL", "home"]);
+});
+
+test("schedule: a term without classes is an empty list", async (t) => {
+  const { session } = setup(t, { site: { schedule: '<span id="TERM_VAL_TBL_DESCR">2030 Fall</span>' } });
+  assert.deepEqual((await session.read(classSchedule)).classes, []);
+});
+
+test("canvas: signs in, follows pages and fills in past courses", async (t) => {
+  const { session, windows } = setup(t);
+  const { result } = await session.read(canvas(listCourses));
+  assert.deepEqual(result.map((course) => course.name), ["Examples", "Past Examples", undefined]);
+  await assert.rejects(session.read(canvas((api) => api.get("/api/v1/courses/12"))), /doesn't let this account see/);
+  assert.equal(windows.length, 1);
+});
+
+test("canvas: outages and rate limits are retried, then explained, without a sign-in", async (t) => {
+  const { session, unt, windows } = setup(t);
+  await session.read(canvas(async () => true));
+  const limited = { ...json({}), status: 403, body: "403 Forbidden (Rate Limit Exceeded)" };
+  let calls = 0;
+  unt.site.canvas = { "/api/v1/flaky": () => (++calls < 2 ? json({}, { status: 502 }) : json({ fine: true })), "/api/v1/busy": limited };
+  assert.deepEqual((await session.read(canvas((api) => api.get("/api/v1/flaky")))).result, { fine: true });
+  assert.equal(calls, 2);
+  await assert.rejects(session.read(canvas((api) => api.get("/api/v1/busy"))), /limiting requests/);
+  unt.site.canvas = { "/api/v1/users/self": json({}, { status: 500 }) };
+  await assert.rejects(session.read(canvas(listCourses)), /having problems \(HTTP 500\)/);
+  await assert.rejects(session.read(canvas((api) => api.get("/api/v1/nothing"))), /having problems/);
+  assert.equal(windows.length, 1);
+});
+
+test("a site that is down or unreachable is named", async (t) => {
+  const { session, unt, windows } = setup(t);
+  unt.site.down = "mealplans.unt.edu";
+  await assert.rejects(session.read(mealPlan), /meal plan site is having problems \(HTTP 503\)/);
+  unt.site.offline = "my.unt.edu";
+  await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
+  assert.equal(windows.length, 0);
+});
+
+test("changed pages are errors, not empty results or zero balances", async (t) => {
+  const { session, unt } = setup(t, { readTimeout: 2500 });
+  await session.read(mealPlan);
+  unt.site.mealPlan = "<h1>Our new site</h1>";
+  await assert.rejects(session.read(mealPlan), /expected information wasn't there/);
+  unt.site.mealPlan = '<h3 class="table-heading">Flex</h3><table><tbody><tr><td>$5.00</td></tr></tbody></table>';
+  await assert.rejects(session.read(mealPlan), /no balance could be found/);
+  await session.read(classSchedule);
+  unt.site.schedule = '<span id="TERM_VAL_TBL_DESCR">2030 Spring</span><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0">EXAM 1000 X</a>';
+  await assert.rejects(session.read(classSchedule), /sections could not be read/);
+});
+
+test("schedule: a page that asks for a term is explained", async (t) => {
+  const { session } = setup(t, { site: { schedule: "Select a term" } });
+  await assert.rejects(session.read(classSchedule), /choose a term/);
+});

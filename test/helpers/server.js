@@ -1,0 +1,15 @@
+// The server as an MCP client would start it, but on the fake sites and with hidden windows.
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { launchBrowser } from "../../src/browser.js";
+import { createServer } from "../../src/server.js";
+import { Session } from "../../src/session.js";
+import { stopWithClient } from "../../src/shutdown.js";
+import { fakeUnt } from "./fake-unt.js";
+
+const session = new Session({
+  launch: () => launchBrowser({ headless: true }),
+  prepare: fakeUnt().prepare,
+  replyWithin: 8000,
+});
+stopWithClient(session);
+await createServer(session).connect(new StdioServerTransport());

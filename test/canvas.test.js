@@ -58,11 +58,12 @@ test("assignments carry their category and submission", async (t) => {
 test("to-do items cover assignments and quizzes", async (t) => {
   const { result } = await call(t, "get_todo", {}, [
     ["/api/v1/users/self/todo", [
-      { type: "submitting", context_name: "Examples", assignment: { name: "Essay", due_at: "2030-02-01" } },
+      { type: "submitting", context_name: "Examples", assignment: { name: "Essay", due_at: "2030-02-02T05:59:00Z" } },
       { type: "submitting", quiz: { title: "Quiz 1" } },
     ]],
   ]);
   assert.deepEqual(result.map((item) => item.name), ["Essay", "Quiz 1"]);
+  assert.deepEqual(result.map((item) => item.due_at), ["2030-02-01T23:59:00-06:00", null]);
 });
 
 test("announcements ask for each course", async (t) => {
@@ -72,4 +73,17 @@ test("announcements ask for each course", async (t) => {
   assert.equal(result[0].course_id, 10);
   const query = new URL(requested[0], "https://example.test").searchParams;
   assert.deepEqual(query.getAll("context_codes[]"), ["course_10", "course_11"]);
+});
+
+test("between terms, list_courses names the terms it does have", async (t) => {
+  const responses = [["/api/v1/courses", [{ id: 1, name: "Old", term: { name: "Fall 2029" } }, { id: 2, name: "Shell" }]]];
+  const { result } = await call(t, "list_courses", {}, responses);
+  assert.deepEqual(result, { courses: [], available_terms: ["Fall 2029"] });
+});
+
+test("courses without grades have null scores", async (t) => {
+  const responses = [["/api/v1/courses", [{ id: 1, name: "Examples", enrollments: [{ type: "student" }] }]]];
+  const { result } = await call(t, "list_courses", { term: "all" }, responses);
+  assert.equal(result.courses[0].current_score, null);
+  assert.equal(result.courses[0].final_score, null);
 });

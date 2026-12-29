@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { setTimeout as sleep } from "node:timers/promises";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { launchBrowser } from "./browser.js";
 import { createServer, version } from "./server.js";
 import { Session } from "./session.js";
+import { stopWithClient } from "./shutdown.js";
 
 const HELP = `unt-student-mcp ${version}
 
@@ -24,23 +24,20 @@ if (flag === "--help") {
 } else if (flag === "--version") {
   console.log(version);
 } else if (flag === "--check") {
-  const browser = await launchBrowser({ headless: true });
-  await browser.newPage(); // Chrome on Windows can hang on close if it never had a page.
-  console.log(`Ready. Using ${browser.browserType().name()} ${browser.version()}.`);
-  await browser.close();
+  try {
+    const browser = await launchBrowser({ headless: true });
+    console.log(`Ready. Found browser version ${browser.version()}.`);
+    process.exit(0);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 } else if (flag) {
   console.error(`Unknown option: ${flag}\n\n${HELP}`);
   process.exitCode = 1;
 } else {
   const session = new Session();
-  const stop = async () => {
-    // Chrome occasionally hangs while closing. Exiting ends it either way.
-    await Promise.race([session.signOut(), sleep(3000)]);
-    process.exit(0);
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  process.stdin.once("end", stop);
+  stopWithClient(session);
   const canvas = process.env.UNT_CANVAS !== "false";
   await createServer(session, { canvas }).connect(new StdioServerTransport());
 }

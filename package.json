@@ -11,7 +11,7 @@
     "start": "node src/index.js",
     "test": "node --test \"test/*.test.js\"",
     "test:live": "node test/live.js",
-    "bundle": "npx --yes @anthropic-ai/mcpb pack . dist/unt-student-mcp.mcpb"
+    "bundle": "node -e \"fs.mkdirSync('dist', { recursive: true })\" && npx --yes @anthropic-ai/mcpb pack . dist/unt-student-mcp.mcpb"
   },
   "keywords": ["mcp", "unt", "university-of-north-texas", "canvas-lms", "class-schedule", "meal-plan"],
   "repository": { "type": "git", "url": "git+https://github.com/GauthamRNair/unt-student-mcp.git" },

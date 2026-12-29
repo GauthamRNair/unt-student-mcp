@@ -1,32 +1,73 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { SignInRequired, UntError } from "./errors.js";
+
 const HOME = "https://unt.instructure.com";
 const API = "/api/v1/";
 const MAX_PAGES = 20;
 const PARALLEL = 6;
+const REQUEST_MS = 10_000;
+const RETRY_AFTER_MS = [1_000, 3_000];
 
 /** Resolves an API path, refusing anything that would leave the Canvas API. */
 export function apiUrl(path) {
   const url = new URL(path, HOME);
   if (url.origin !== HOME || !url.pathname.startsWith(API)) {
-    throw new Error(`Only Canvas paths that start with ${API} are allowed.`);
+    throw new UntError(`Only Canvas paths that start with ${API} are allowed.`);
   }
   // Reading a conversation marks it as read unless told not to.
   if (url.pathname.startsWith(`${API}conversations/`)) url.searchParams.set("auto_mark_as_read", "false");
   return url.href;
 }
 
-// Requests are made from the Canvas page, so they carry the student's session.
+// Runs in the page, so the request carries the student's session. Status 0 means no answer.
+async function fetchInPage({ url, timeout }) {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(timeout),
+    });
+    return { status: response.status, link: response.headers.get("link") ?? "", text: await response.text() };
+  } catch {
+    return { status: 0, link: "", text: "" };
+  }
+}
+
+const isRateLimit = ({ status, text }) => status === 429 || (status === 403 && /rate limit/i.test(text));
+const isTemporary = (response) => response.status === 0 || response.status >= 500 || isRateLimit(response);
+
 async function request(page, url) {
-  const response = await page.evaluate(async (target) => {
-    const r = await fetch(target, { headers: { Accept: "application/json" } });
-    return { ok: r.ok, status: r.status, link: r.headers.get("link") ?? "", text: await r.text() };
-  }, url);
+  let response;
+  for (const wait of [0, ...RETRY_AFTER_MS]) {
+    if (wait) await sleep(wait);
+    response = await page.evaluate(fetchInPage, { url, timeout: REQUEST_MS });
+    if (!isTemporary(response)) break;
+  }
   let body = null;
   try {
     body = JSON.parse(response.text.replace(/^while\(1\);/, ""));
   } catch {
-    // Not JSON. Callers check the status first.
+    // Not JSON. Reported as a failure below.
   }
   return { ...response, body };
+}
+
+export class CanvasRefused extends UntError {}
+
+function checkResponse(response, path) {
+  const { status, body } = response;
+  const [address] = path.split("?");
+  if (status === 0) throw new UntError("Could not reach Canvas. Check the internet connection and try again.");
+  if (isRateLimit(response)) throw new UntError("Canvas is limiting requests. Wait a minute and try again.");
+  if (status >= 500) throw new UntError(`Canvas is having problems (HTTP ${status}). Try again later.`);
+  // Canvas answers 401 both when signed out and when signed in without permission.
+  if (status === 401 && body?.status !== "unauthorized") throw new SignInRequired("Canvas needs a sign-in.");
+  if (status === 401 || status === 403) throw new CanvasRefused(`Canvas doesn't let this account see ${address}.`);
+  if (status === 404) throw new CanvasRefused(`Canvas has nothing at ${address}. Check the id.`);
+  if (status >= 400) {
+    const reason = body?.errors?.[0]?.message ?? body?.message;
+    throw new UntError(`Canvas rejected ${address} (HTTP ${status})${reason ? `: ${reason}` : "."}`);
+  }
+  if (body === null) throw new UntError(`Canvas sent an unexpected answer for ${address}.`);
 }
 
 function nextPage(link) {
@@ -39,18 +80,20 @@ function createApi(page) {
     let url = apiUrl(path);
     const items = [];
     for (let n = 0; url && n < MAX_PAGES; n++) {
-      const { ok, status, link, body } = await request(page, url);
-      if (!ok || body === null) {
-        const reason = body?.errors?.[0]?.message ?? (ok ? "unexpected response" : "request refused");
-        throw new Error(`Canvas returned ${status} for ${path}: ${reason}`);
-      }
-      if (!Array.isArray(body)) return { data: body, truncated: false };
-      items.push(...body);
-      url = nextPage(link);
+      const response = await request(page, url);
+      checkResponse(response, path);
+      if (!Array.isArray(response.body)) return { data: response.body, truncated: false };
+      items.push(...response.body);
+      url = nextPage(response.link);
     }
     return { data: items, truncated: Boolean(url) };
   };
-  return { getAll, get: async (path) => (await getAll(path)).data };
+  const get = async (path) => {
+    const { data, truncated } = await getAll(path);
+    if (truncated) throw new UntError("Canvas has more results than this tool can read.");
+    return data;
+  };
+  return { getAll, get };
 }
 
 /** A session source that signs in to Canvas and then runs `query` with the API. */
@@ -63,14 +106,18 @@ export const canvas = (query) => ({
     return async (page) => {
       const { origin, pathname } = new URL(page.url());
       if (origin !== HOME || pathname.startsWith("/login")) return null;
-      if (!(await request(page, apiUrl(`${API}users/self`))).ok) {
+      const api = createApi(page);
+      try {
+        await api.get(`${API}users/self`);
+      } catch (error) {
+        if (!(error instanceof SignInRequired)) throw error;
         if (!openedLogin) {
           openedLogin = true;
           await page.goto(`${HOME}/login`, { waitUntil: "domcontentloaded" });
         }
         return null;
       }
-      return { result: await query(createApi(page)) };
+      return { result: await query(api) };
     };
   },
 });
@@ -87,8 +134,11 @@ export async function listCourses(api) {
   for (let i = 0; i < unnamed.length; i += PARALLEL) {
     await Promise.all(
       unnamed.slice(i, i + PARALLEL).map(async ({ id }) => {
-        const course = await api.get(`${API}courses/${id}?${include}`).catch(() => null);
-        if (course) details.set(id, course);
+        try {
+          details.set(id, await api.get(`${API}courses/${id}?${include}`));
+        } catch (error) {
+          if (!(error instanceof CanvasRefused)) throw error;
+        }
       })
     );
   }

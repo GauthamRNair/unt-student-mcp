@@ -26,7 +26,15 @@ Download `unt-student-mcp.mcpb` from the [latest release](https://github.com/Gau
 
 ### Other apps
 
-These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com).
+These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com). While this repository is private, Git also has to be signed in to a GitHub account that can see it.
+
+First, run this in a terminal. It downloads the server, which can take a minute, and confirms that a supported browser is found:
+
+```sh
+npx -y github:GauthamRNair/unt-student-mcp --check
+```
+
+Then add it to your app.
 
 **Claude Code**
 
@@ -55,12 +63,6 @@ codex mcp add unt-student -- npx -y github:GauthamRNair/unt-student-mcp
 
 VS Code uses the same entry, but under `"servers"` instead of `"mcpServers"`. If a client on Windows can't start `npx`, set the command to `cmd` and put `"/c", "npx"` at the start of `args`.
 
-To confirm that a supported browser is found:
-
-```sh
-npx -y github:GauthamRNair/unt-student-mcp --check
-```
-
 ## Signing in
 
 The first time you ask for something, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself. Canvas, myUNT and the meal plan site have separate sign-ins, so each one asks the first time you use it.
@@ -73,7 +75,7 @@ You will be asked again after you quit the app or when UNT ends the session.
 | --- | --- |
 | `get_meal_plan` | Balances and recent transactions from mealplans.unt.edu |
 | `get_class_schedule` | Registered classes from myUNT: sections, days, times, rooms and units |
-| `list_courses` | Canvas courses with current and final scores |
+| `list_courses` | Canvas courses with current and final scores, for one term or all of them |
 | `get_assignments` | Assignments in one course: due dates, scores, status and grading category |
 | `get_assignment_groups` | Grading categories, weights and drop rules for one course |
 | `get_todo` | Your Canvas to-do list |
@@ -81,7 +83,7 @@ You will be asked again after you quit the app or when UNT ends the session.
 | `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
 | `sign_out` | Nothing. Forgets the current session |
 
-The server only reads. It can't submit work, send messages, change your classes or spend money. The schedule covers the term myUNT opens by default and leaves out waitlisted classes.
+The server only reads. It can't submit work, send messages, change your classes or spend money. The schedule covers the term myUNT opens by default and leaves out waitlisted classes. Canvas times are converted to US Central, except in `canvas_get`, which returns them in UTC as Canvas does.
 
 ### Turning off Canvas
 
@@ -94,7 +96,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 ## Privacy
 
 - You type your password into UNT's page. The server doesn't read it or save it.
-- Session cookies are kept in memory and are gone when the app quits. The server writes no files.
+- Session cookies are kept in memory and are gone when the app quits. The server saves no files of its own.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
 UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.
@@ -109,7 +111,7 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to a
 
 **myUNT doesn't load.** It is often down for maintenance in the evening and at weekends. Try again later.
 
-**Results are empty or wrong.** UNT may have changed the page. Please [open an issue](https://github.com/GauthamRNair/unt-student-mcp/issues), and leave out your name, ID, grades and balances.
+**A tool says the page may have changed.** UNT has probably redesigned it. Please [open an issue](https://github.com/GauthamRNair/unt-student-mcp/issues), and leave out your name, ID, grades and balances.
 
 ## Development
 
@@ -120,7 +122,7 @@ npm install
 npm test
 ```
 
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. Pushing a `v*` tag builds the Claude Desktop extension and publishes a release.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
 
 ## License
 

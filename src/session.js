@@ -1,13 +1,20 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { launchBrowser } from "./browser.js";
+import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 
 const POLL_MS = 500;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
+const CLOSE_MS = 5_000;
 
-export class SignInRequired extends Error {}
+const UNREACHABLE = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
+const PAGE_REPLACED = /context was destroyed|another navigation|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
+
+// A frozen page can keep its context from closing.
+const close = (target) =>
+  Promise.race([target.close().catch(() => {}), sleep(CLOSE_MS, null, { ref: false })]);
 
 /**
  * Reads pages from UNT sites with the student's own browser session.
@@ -22,6 +29,7 @@ const hostOf = (url) => new URL(url).host;
 export class Session {
   #cookies;
   #signIn = null;
+  #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
   #options;
@@ -32,6 +40,8 @@ export class Session {
       prepare: async () => {},
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
+      // Extra time to finish a read that has already started.
+      grace: 20_000,
       // Many MCP clients give up on a tool call after 60 seconds.
       replyWithin: 50_000,
       ...options,
@@ -40,18 +50,25 @@ export class Session {
 
   async read(source) {
     const replyBy = Date.now() + this.#options.replyWithin;
+    const inTime = (promise) =>
+      Promise.race([
+        promise.then((value) => ({ value })),
+        sleep(Math.max(0, replyBy - Date.now()), null, { ref: false }),
+      ]);
+
     for (;;) {
-      const attempt = await this.#tryHidden(source);
-      if (attempt) return attempt.value;
+      this.#reportLoop(source);
+      const attempt = await inTime(this.#tryHidden(source));
+      if (!attempt) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
+      if (attempt.value) return attempt.value.result;
 
       const signIn = this.#signIn;
       if (!signIn) continue;
       const ours = signIn.source === source;
-      const outcome = ours ? signIn.result : signIn.result.catch(() => {});
-      const finished = await Promise.race([
-        outcome.then((value) => ({ value })),
-        sleep(Math.max(0, replyBy - Date.now()), null, { ref: false }),
-      ]);
+      const finished = await inTime(ours ? signIn.result : signIn.result.catch(() => {})).catch((error) => {
+        this.#loop = null;
+        throw error;
+      });
       if (!finished) {
         throw new SignInRequired(
           `A browser window is open for signing in to ${signIn.source.name}. ` +
@@ -63,45 +80,62 @@ export class Session {
   }
 
   async signOut() {
+    const signIn = this.#signIn;
+    await Promise.all([...this.#browsers].map(close));
+    await signIn?.result.catch(() => {});
     this.#cookies = undefined;
-    await Promise.all([...this.#browsers].map((browser) => browser.close().catch(() => {})));
-    await this.#signIn?.result.catch(() => {});
-    this.#cookies = undefined;
+    this.#loop = null;
   }
 
-  #enqueue(task) {
-    const run = this.#queue.then(task);
-    this.#queue = run.catch(() => {});
-    return run;
+  // A loop found after the caller stopped waiting is reported on the next call,
+  // because opening another window would only repeat it.
+  #reportLoop(source) {
+    const loop = this.#loop;
+    if (loop?.name !== source.name) return;
+    this.#loop = null;
+    throw loop.error;
   }
 
   // Resolves to null when a sign-in window is open, including one this call opened.
   #tryHidden(source) {
-    return this.#enqueue(async () => {
+    const run = this.#queue.then(async () => {
       if (this.#signIn) return null;
       try {
-        return { value: await this.#visit(source, { headless: true }) };
+        return { result: await this.#visit(source, { headless: true }) };
       } catch (error) {
         if (!(error instanceof SignInRequired)) throw error;
         this.#startSignIn(source);
         return null;
       }
     });
+    this.#queue = run.catch(() => {});
+    return run;
   }
 
   #startSignIn(source) {
     const result = this.#visit(source, { headless: false }).finally(() => {
       this.#signIn = null;
     });
-    result.catch(() => {}); // The caller may already have been told to try again.
+    result.catch((error) => {
+      if (error instanceof SignInLoop) this.#loop = { name: source.name, error };
+    });
     this.#signIn = { source, result };
   }
 
   async #visit(source, { headless }) {
-    const { launch, prepare, readTimeout, signInTimeout } = this.#options;
+    const { launch, prepare, readTimeout, signInTimeout, grace } = this.#options;
+    const timeout = headless ? readTimeout : signInTimeout;
     const browser = await launch({ headless });
     this.#browsers.add(browser);
+
     let page;
+    let expired = false;
+    // Closing the browser is the only way to stop a page that has frozen.
+    const limit = setTimeout(() => {
+      expired = true;
+      close(browser);
+    }, timeout + grace);
+
     try {
       const context = await browser.newContext({
         storageState: this.#cookies,
@@ -109,24 +143,23 @@ export class Session {
       });
       await prepare(context, { headless });
       page = await context.newPage();
-      const value = await this.#poll(page, source, {
-        headless,
-        deadline: Date.now() + (headless ? readTimeout : signInTimeout),
-      });
+      const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
       return value;
     } catch (error) {
+      if (error instanceof UntError) throw error;
+      if (expired) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
       if (!headless && page?.isClosed()) {
-        throw new Error("The sign-in window was closed before sign-in finished.");
+        throw new UntError("The sign-in window was closed before sign-in finished.");
       }
-      throw error;
+      if (UNREACHABLE.test(error.message)) {
+        throw new UntError(`Could not reach ${source.name}. Check the internet connection and try again.`);
+      }
+      throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
     } finally {
-      // Closing the page is instant, but Chrome can take seconds to exit. Don't wait for that.
-      await Promise.all(browser.contexts().map((context) => context.close().catch(() => {})));
-      browser
-        .close()
-        .catch(() => {})
-        .finally(() => this.#browsers.delete(browser));
+      clearTimeout(limit);
+      await close(browser);
+      this.#browsers.delete(browser);
     }
   }
 
@@ -143,7 +176,7 @@ export class Session {
       else if (leftForLogin) returned = true;
     });
 
-    await page.goto(source.url, { waitUntil: "domcontentloaded" });
+    await this.#open(page, source);
     while (Date.now() < deadline) {
       let value;
       try {
@@ -152,15 +185,14 @@ export class Session {
           if (returned && hostOf(page.url()) !== site) {
             throw new SignInLoop(
               `UNT accepted the sign-in but ${source.name} asked for it again. ` +
-                "A VPN can cause this. Turn it off and try again."
+                "A VPN can cause this. Ask the user to turn it off, then try again."
             );
           }
         }
         value = await read(page);
       } catch (error) {
         // Redirects can replace the page while it is being read.
-        const navigating = /context was destroyed|another navigation|ERR_ABORTED|Failed to fetch/.test(error.message);
-        if (error instanceof SignInRequired || error instanceof SignInLoop || !navigating) throw error;
+        if (error instanceof UntError || !PAGE_REPLACED.test(error.message)) throw error;
       }
       if (value) return value;
 
@@ -172,12 +204,21 @@ export class Session {
       await page.waitForTimeout(POLL_MS);
     }
 
-    throw new Error(
+    throw new UntError(
       headless
-        ? `${source.name} did not load as expected. The site may be down or may have changed.`
+        ? `${source.name} opened, but the expected information wasn't there. The site may be down or may have changed.`
         : `The ${source.name} sign-in was not finished in time.`
     );
   }
-}
 
-class SignInLoop extends Error {}
+  async #open(page, source) {
+    const open = () => page.goto(source.url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    const response = await open().catch((error) => {
+      if (page.isClosed() || !UNREACHABLE.test(error.message)) throw error;
+      return open();
+    });
+    if (response?.status() >= 500) {
+      throw new UntError(`${source.name} is having problems (HTTP ${response.status()}). Try again later.`);
+    }
+  }
+}

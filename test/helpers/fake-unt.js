@@ -52,7 +52,7 @@ const classes = shell(
 
 const loginForm = '<form method="post"><input name="user" id="userid"><input name="password" type="password"><button>Sign in</button></form>';
 
-const json = (body, { status = 200, next } = {}) => ({
+export const json = (body, { status = 200, next } = {}) => ({
   status,
   contentType: "application/json",
   headers: next ? { link: `<${CANVAS}${next}>; rel="next"` } : {},
@@ -82,16 +82,28 @@ const assertion = page(`
   <script>document.forms[0].submit()</script>`);
 
 /**
- * Serves the fake sites. `student` signs in by hand, as a person would.
- * Sign-in state lives in cookies, as on the real sites.
+ * Serves the fake sites. Sign-in state lives in cookies, as on the real sites.
+ * Tests can change `site` at any time:
+ *   loop       the meal plan site forgets every sign-in
+ *   expired    every session has ended until the next sign-in
+ *   down       host that answers 503
+ *   offline    host that can't be reached
+ *   mealPlan   HTML to show in place of the balances
+ *   schedule   HTML to show in place of the class list
+ *   canvas     Canvas API responses by path, or functions that return them
  */
-export function fakeUnt({ loop = false, noClasses = false } = {}) {
+export function fakeUnt(site = {}) {
   const visited = [];
 
   const respond = (request) => {
     const url = new URL(request.url());
-    const signedIn = (name) => (request.headers().cookie ?? "").includes(name);
+    const signedIn = (name) => !site.expired && (request.headers().cookie ?? "").includes(name);
     const submitted = request.method() === "POST";
+    const wrongPassword = submitted && new URLSearchParams(request.postData() ?? "").get("password") === "wrong";
+    if (wrongPassword) return page(`Wrong password. ${loginForm}`);
+    if (submitted) site.expired = false;
+    if (site.down === url.host) return { ...page("Unavailable"), status: 503 };
+    if (site.offline === url.host) return null;
     const withCookie = (response, name) => ({
       ...response,
       headers: { "set-cookie": `${name}=1; Path=/; Secure` },
@@ -99,10 +111,10 @@ export function fakeUnt({ loop = false, noClasses = false } = {}) {
     visited.push(url.host + url.pathname);
 
     if (url.origin === PLAN) {
-      if (url.pathname === "/index.php") return balances;
+      if (url.pathname === "/index.php") return site.mealPlan === undefined ? balances : page(site.mealPlan);
       if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
         const back = redirect(`${PLAN}/login.php?cid=338`);
-        return loop ? back : withCookie(back, "plan");
+        return site.loop ? back : withCookie(back, "plan");
       }
       return signedIn("plan") ? redirect(`${PLAN}/index.php?skey=x&cid=338`) : redirect(`${SSO}?SAMLRequest=x`);
     }
@@ -117,7 +129,7 @@ export function fakeUnt({ loop = false, noClasses = false } = {}) {
       }
       if (url.pathname === "/home") return shell("student", "Home");
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
-      return noClasses ? shell("student", "Select a term") : classes;
+      return site.schedule === undefined ? classes : shell("student", site.schedule);
     }
     if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(loginForm);
     if (url.origin === CANVAS) {
@@ -126,23 +138,26 @@ export function fakeUnt({ loop = false, noClasses = false } = {}) {
       if (url.pathname === "/") return page("Dashboard");
       if (!signedIn("canvas")) return json({ status: "unauthenticated" }, { status: 401 });
       const pageNumber = url.searchParams.get("page");
-      return api[url.pathname + (pageNumber ? `?page=${pageNumber}` : "")] ?? json({ errors: [] }, { status: 404 });
+      const path = url.pathname + (pageNumber ? `?page=${pageNumber}` : "");
+      const response = site.canvas?.[path] ?? api[path] ?? json({ errors: [] }, { status: 404 });
+      return typeof response === "function" ? response() : response;
     }
     return null;
   };
 
   return {
+    site,
     visited,
     prepare: (context) =>
       context.route("**/*", async (route) => {
         const response = respond(route.request());
-        await (response ? route.fulfill(response) : route.abort());
+        await (response ? route.fulfill(response) : route.abort("connectionrefused"));
       }),
   };
 }
 
-export async function signInByHand(page) {
+export async function signInByHand(page, password = "secret") {
   await page.locator("#userid").fill("student");
-  await page.locator('input[type="password"]').fill("secret");
+  await page.locator('input[type="password"]').fill(password);
   await page.locator("button").click();
 }

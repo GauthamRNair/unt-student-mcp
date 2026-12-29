@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canvas, inTerm, listCourses } from "./canvas.js";
+import { toCentral } from "./dates.js";
 import { reply } from "./reply.js";
 
 const courseId = z.number().int().positive().describe("Canvas course id, from list_courses");
@@ -20,34 +21,39 @@ export function registerCanvasTools(server, session, signInNote) {
   tool(
     "list_courses",
     "List courses",
-    "The user's Canvas courses with current and final scores.",
+    "The user's Canvas courses with current and final scores in percent. If none match, lists the terms that have courses.",
     {
       term: z
         .string()
         .default("current")
         .describe("'current', 'all', or part of a term name such as 'Fall 2026'"),
     },
-    async (api, { term }) =>
-      (await listCourses(api))
-        .filter((course) => inTerm(course.term, term))
-        .map((course) => {
-          const enrollment = course.enrollments?.find((e) => e.type === "student");
-          return {
-            id: course.id,
-            code: course.course_code ?? null,
-            name: course.name ?? null,
-            term: course.term?.name ?? null,
-            current_score: enrollment?.computed_current_score ?? null,
-            current_grade: enrollment?.computed_current_grade ?? null,
-            final_score: enrollment?.computed_final_score ?? null,
-          };
-        })
+    async (api, { term }) => {
+      const all = await listCourses(api);
+      const matches = all.filter((course) => inTerm(course.term, term));
+      if (!matches.length) {
+        return { courses: [], available_terms: [...new Set(all.map((c) => c.term?.name).filter(Boolean))] };
+      }
+      const courses = matches.map((course) => {
+        const enrollment = course.enrollments?.find((e) => e.type === "student");
+        return {
+          id: course.id,
+          code: course.course_code ?? null,
+          name: course.name ?? null,
+          term: course.term?.name ?? null,
+          current_score: enrollment?.computed_current_score ?? null,
+          current_grade: enrollment?.computed_current_grade ?? null,
+          final_score: enrollment?.computed_final_score ?? null,
+        };
+      });
+      return { courses };
+    }
   );
 
   tool(
     "get_assignments",
     "Get assignments",
-    "Every assignment in one Canvas course, with due date, score, status and grading category.",
+    "Every assignment in one Canvas course, with due date, score, status and grading category. Times are in US Central.",
     { course_id: courseId },
     async (api, { course_id }) => {
       const course = `/api/v1/courses/${course_id}`;
@@ -64,8 +70,8 @@ export function registerCanvasTools(server, session, signInNote) {
           name: assignment.name,
           category: category?.name ?? null,
           category_weight: category?.group_weight ?? null,
-          due_at: assignment.due_at,
-          points_possible: assignment.points_possible,
+          due_at: toCentral(assignment.due_at),
+          points_possible: assignment.points_possible ?? null,
           score: submission?.score ?? null,
           status: submission?.workflow_state ?? null,
           excused: submission?.excused ?? false,
@@ -95,7 +101,7 @@ export function registerCanvasTools(server, session, signInNote) {
   tool(
     "get_todo",
     "Get to-do list",
-    "The user's Canvas to-do list: upcoming work that has not been submitted.",
+    "The user's Canvas to-do list: upcoming work that has not been submitted. Times are in US Central.",
     {},
     async (api) =>
       (await api.get("/api/v1/users/self/todo?per_page=100")).map((item) => {
@@ -105,7 +111,7 @@ export function registerCanvasTools(server, session, signInNote) {
           course: item.context_name ?? null,
           course_id: item.course_id ?? null,
           name: work?.name ?? work?.title ?? null,
-          due_at: work?.due_at ?? null,
+          due_at: toCentral(work?.due_at),
           points_possible: work?.points_possible ?? null,
           url: item.html_url ?? null,
         };
@@ -115,7 +121,7 @@ export function registerCanvasTools(server, session, signInNote) {
   tool(
     "get_announcements",
     "Get announcements",
-    "Recent announcements in one or more Canvas courses. Canvas returns none for courses that have ended.",
+    "Recent announcements in one or more Canvas courses. Canvas returns none for courses that have ended. Times are in US Central.",
     {
       course_ids: z.array(courseId).min(1).max(10),
       days: z.number().int().min(1).max(365).default(14).describe("How many days to look back"),
@@ -130,7 +136,7 @@ export function registerCanvasTools(server, session, signInNote) {
       return (await api.get(`/api/v1/announcements?${query}`)).map((announcement) => ({
         course_id: Number(announcement.context_code.replace("course_", "")),
         title: announcement.title,
-        posted_at: announcement.posted_at,
+        posted_at: toCentral(announcement.posted_at),
         message_html: announcement.message,
         url: announcement.html_url,
       }));
@@ -140,7 +146,7 @@ export function registerCanvasTools(server, session, signInNote) {
   tool(
     "canvas_get",
     "Read from the Canvas API",
-    "A read-only GET of any Canvas REST API path, for anything the other tools don't cover.",
+    "A read-only GET of any Canvas REST API path, for anything the other tools don't cover. Returns `data`, with times in UTC, and `truncated` if there was more than could be read.",
     { path: z.string().startsWith("/api/v1/").describe("For example /api/v1/courses/123/modules") },
     (api, { path }) => api.getAll(path)
   );

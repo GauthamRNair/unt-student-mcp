@@ -17,7 +17,7 @@ export function createServer(session, { canvas = true } = {}) {
     "get_meal_plan",
     {
       title: "Get meal plan",
-      description: `The user's UNT meal plan balances (Flex, Dining Dollars, swipes) and recent transactions. ${SIGN_IN_NOTE}`,
+      description: `The user's UNT meal plan balances (Flex, Dining Dollars, swipes) and recent transactions, newest first. Amounts are in dollars unless the plan counts swipes, and spending is negative. ${SIGN_IN_NOTE}`,
       inputSchema: {
         transactions: z.number().int().min(0).max(50).default(10).describe("Most recent transactions per account"),
       },
@@ -48,7 +48,7 @@ export function createServer(session, { canvas = true } = {}) {
         const listed = new Set(classes.flatMap((c) => c.sections.map((s) => s.class_number)));
         return {
           term,
-          total_units: classes.reduce((total, c) => total + (c.units ?? 0), 0),
+          total_units: classes.some((c) => c.units === null) ? null : classes.reduce((total, c) => total + c.units, 0),
           classes,
           // myUNT can announce that a class was removed while still listing it.
           notices: notices.map((n) => ({ ...n, still_on_schedule: listed.has(n.class_number) })),

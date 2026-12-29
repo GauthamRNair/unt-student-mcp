@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { UntError } from "../src/errors.js";
 import { createServer } from "../src/server.js";
 
 const root = new URL("../", import.meta.url);
@@ -46,20 +47,20 @@ test("limits transactions", async (t) => {
 test("totals units and flags notices for classes still listed", async (t) => {
   const schedule = {
     term: "2030 Spring",
-    classes: [{ units: 3, sections: [{ class_number: "1001" }] }, { units: null, sections: [] }],
+    classes: [{ units: 3, sections: [{ class_number: "1001" }] }, { units: 1, sections: [] }],
     notices: [{ class_number: "1001", text: "a" }, { class_number: "9", text: "b" }],
   };
   const client = await withSession(t, { read: async () => schedule });
   const { content } = await client.callTool({ name: "get_class_schedule" });
   const result = JSON.parse(content[0].text);
-  assert.equal(result.total_units, 3);
+  assert.equal(result.total_units, 4);
   assert.deepEqual(result.notices.map((n) => n.still_on_schedule), [true, false]);
 });
 
 test("failures come back as tool errors", async (t) => {
   const client = await withSession(t, {
     read: async () => {
-      throw new Error("site is down");
+      throw new UntError("site is down");
     },
   });
   const result = await client.callTool({ name: "get_class_schedule" });
@@ -71,4 +72,11 @@ test("Canvas tools can be turned off", async (t) => {
   const client = await withSession(t, {}, { canvas: false });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name), ["get_meal_plan", "get_class_schedule", "sign_out"]);
+});
+
+test("unknown units leave the total out instead of undercounting", async (t) => {
+  const schedule = { term: null, classes: [{ units: 3, sections: [] }, { units: null, sections: [] }], notices: [] };
+  const client = await withSession(t, { read: async () => schedule });
+  const { content } = await client.callTool({ name: "get_class_schedule" });
+  assert.equal(JSON.parse(content[0].text).total_units, null);
 });
