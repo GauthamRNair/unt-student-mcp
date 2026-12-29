@@ -58,3 +58,65 @@ test("Edge is used when Chrome doesn't start, and is tried first after that", as
   assert.equal((await launchBrowser({ headless: true })).name, "msedge");
   assert.deepEqual(tried, ["chrome", "msedge", "msedge"]);
 });
+
+// Signs in once, then counts the hidden browsers that later reads start.
+async function signedIn(t, options) {
+  const hidden = [];
+  const { session, windows } = setup(t, {
+    ...options,
+    launch: async ({ headless }) => {
+      const browser = await launchBrowser({ headless: true });
+      if (headless) {
+        const { close } = browser;
+        const entry = { browser, closed: false };
+        browser.close = () => {
+          entry.closed = true;
+          return close();
+        };
+        hidden.push(entry);
+      }
+      return browser;
+    },
+  });
+  const accounts = await session.read(mealPlan);
+  return { session, windows, hidden, accounts };
+}
+
+test("repeat reads share one hidden browser, and signing out closes it", async (t) => {
+  const { session, windows, hidden, accounts } = await signedIn(t);
+  for (let i = 0; i < 3; i++) assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(hidden.length, 1);
+  assert.equal(hidden[0].browser.contexts().length, 0);
+  assert.equal(hidden[0].closed, false);
+  await session.signOut();
+  assert.equal(hidden[0].closed, true);
+  assert.equal(windows.length, 1);
+});
+
+test("a kept browser that has crashed is replaced without a new sign-in", async (t) => {
+  const { session, windows, hidden, accounts } = await signedIn(t);
+  await session.read(mealPlan);
+  await hidden[0].browser.close();
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(hidden.length, 2);
+  assert.equal(windows.length, 1);
+});
+
+test("a kept browser that stops responding is replaced without a new sign-in", async (t) => {
+  const { session, windows, hidden, accounts } = await signedIn(t, { blankPageTimeout: 4000 });
+  await session.read(mealPlan);
+  hidden[0].browser.newContext = never;
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(hidden.length, 2);
+  assert.equal(hidden[0].closed, true);
+  assert.equal(windows.length, 1);
+});
+
+test("the kept browser closes when it isn't used", async (t) => {
+  const { session, hidden, accounts } = await signedIn(t, { idleTimeout: 300 });
+  await session.read(mealPlan);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.equal(hidden[0].closed, true);
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(hidden.length, 2);
+});
