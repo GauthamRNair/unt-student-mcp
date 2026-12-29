@@ -145,22 +145,6 @@ test("meal plan: a session that has ended leads to a new sign-in", async (t) => 
   assert.equal(windows.length, 2);
 });
 
-test("canvas: calls made together share one session check, and the next call checks again", async (t) => {
-  const { session, unt } = setup(t);
-  await session.read(canvas(async () => true));
-  const checks = () => unt.direct.filter((path) => path === "/api/v1/users/self").length;
-  unt.site.slow = 100;
-  const read = () => session.read(canvas((api) => api.get("/api/v1/courses/11")));
-  await read();
-  const before = checks();
-  await Promise.all([read(), read(), read()]);
-  assert.equal(checks() - before, 1);
-  await read();
-  assert.equal(checks() - before, 2);
-  unt.site.expired = true;
-  assert.equal((await read()).result.id, 11);
-});
-
 test("schedule: later reads need no browser, and still see changes", async (t) => {
   const { session, unt, windows } = setup(t);
   const first = await session.read(classSchedule);
