@@ -15,11 +15,13 @@ export function registerCanvasTools(server, recent, signInNote) {
         inputSchema: { ...inputSchema, fresh },
         annotations: { readOnlyHint: true, openWorldHint: true },
       },
-      ({ fresh, ...args }) =>
-        replyWithRecent(
-          () => recent.read(`${name} ${JSON.stringify(args)}`, canvas((api) => query(api, args)), { fresh }),
+      ({ fresh, ...args }) => {
+        const key = `${name} ${JSON.stringify(args)}`;
+        return replyWithRecent(
+          () => recent.read(key, canvas((api) => query(api, args), key), { fresh }),
           ({ result }) => result
-        )
+        );
+      }
     );
 
   tool(

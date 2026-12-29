@@ -207,3 +207,41 @@ test("canvas: a sign-in to another site doesn't cut off a read under way", async
   finish();
   assert.deepEqual((await slow).result, { fine: true });
 });
+
+test("canvas: a repeated call sends its requests together, and every answer is new", async (t) => {
+  const { session, unt } = setup(t);
+  const courses = () => session.read(canvas(listCourses, "courses"));
+  await courses();
+  await courses();
+  unt.site.slow = 300;
+  let start = Date.now();
+  await courses();
+  const took = Date.now() - start;
+  assert.ok(took < 700, `three steps of 300 ms took ${took} ms`);
+
+  // Course 11 has been renamed, and a new course 13 has appeared.
+  unt.site.slow = 0;
+  unt.site.canvas = {
+    "/api/v1/courses": json([{ id: 11 }, { id: 13 }]),
+    "/api/v1/courses/11": json({ id: 11, name: "Renamed" }),
+    "/api/v1/courses/13": json({ id: 13, name: "New" }),
+  };
+  assert.deepEqual((await courses()).result.map((course) => course.name), ["Renamed", "New"]);
+  assert.deepEqual((await courses()).result.map((course) => course.name), ["Renamed", "New"]);
+});
+
+test("canvas: no more than ten requests are open at once", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(canvas(async () => true));
+  let open = 0;
+  let most = 0;
+  unt.site.slow = () => {
+    most = Math.max(most, ++open);
+    setTimeout(() => (open -= 1), 40);
+    return 50;
+  };
+  const many = (api) => Promise.all(Array.from({ length: 15 }, () => api.get("/api/v1/courses/11")));
+  await Promise.all([session.read(canvas(many)), session.read(canvas(many))]);
+  assert.ok(most <= 10, `${most} at once`);
+  assert.ok(most > 5);
+});

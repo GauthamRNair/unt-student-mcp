@@ -1,4 +1,4 @@
-import { CanvasRefused, inBatches, inTerm } from "./canvas.js";
+import { CanvasRefused, inTerm } from "./canvas.js";
 import { toCentral } from "./dates.js";
 
 const DAY_MS = 86_400_000;
@@ -6,22 +6,28 @@ const DAY_MS = 86_400_000;
 export const breakNote = (work) =>
   work.length ? {} : { note: "Canvas shows no courses in a term that is running right now, so there was nothing to check." };
 
-/** Every assignment in the courses the user is taking this term. */
-export async function termWork(api) {
+/** The courses the user is taking this term. */
+export async function currentCourses(api) {
   const courses = await api.get(
     "/api/v1/courses?enrollment_state=active&enrollment_type=student&include[]=term&per_page=100"
   );
-  const current = courses.filter((course) => inTerm(course.term, "current"));
-  return inBatches(current, async ({ id, course_code, name }) => {
-    const course = { id, code: course_code ?? null, name: name ?? null };
-    try {
-      const path = `/api/v1/courses/${id}/assignments?include[]=submission&order_by=due_at&per_page=100`;
-      return { ...course, assignments: await api.get(path) };
-    } catch (error) {
-      if (!(error instanceof CanvasRefused)) throw error;
-      return { ...course, assignments: null };
-    }
-  });
+  return courses.filter((course) => inTerm(course.term, "current"));
+}
+
+/** Every assignment in the courses the user is taking this term. */
+export async function termWork(api, courses) {
+  return Promise.all(
+    (courses ?? (await currentCourses(api))).map(async ({ id, course_code, name }) => {
+      const course = { id, code: course_code ?? null, name: name ?? null };
+      try {
+        const path = `/api/v1/courses/${id}/assignments?include[]=submission&order_by=due_at&per_page=100`;
+        return { ...course, assignments: await api.get(path) };
+      } catch (error) {
+        if (!(error instanceof CanvasRefused)) throw error;
+        return { ...course, assignments: null };
+      }
+    })
+  );
 }
 
 function isDone({ submission }) {

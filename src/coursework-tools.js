@@ -21,7 +21,7 @@ export function registerCourseworkTools(
   signInNote,
   { corrections = new Store("corrections.json"), lastCheck = new Store("last-check.json") } = {}
 ) {
-  const readWork = (options) => recent.read("term work", canvas(termWork), options);
+  const readWork = (options) => recent.read("term work", canvas((api) => termWork(api), "term work"), options);
 
   server.registerTool(
     "get_whats_due",
@@ -61,7 +61,7 @@ export function registerCourseworkTools(
     },
     ({ days, fresh }) =>
       replyWithRecent(
-        () => recent.read("changes", canvas(activity), { fresh }),
+        () => recent.read("changes", canvas(activity, "changes"), { fresh }),
         async ({ result }) => {
           let changes;
           await lastCheck.update((saved) => {

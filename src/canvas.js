@@ -4,7 +4,9 @@ import { SignInRequired, UntError } from "./errors.js";
 const HOME = "https://unt.instructure.com";
 const API = "/api/v1/";
 const MAX_PAGES = 20;
-const PARALLEL = 6;
+// Canvas starts refusing requests when many are open at once, so the rest wait their turn.
+const PARALLEL = 10;
+const MAX_PLANNED = 40;
 const REQUEST_MS = 10_000;
 const RETRY_AFTER_MS = [1_000, 3_000];
 
@@ -50,6 +52,50 @@ const fetchDirectly = (http) => async ({ url, timeout }) => {
   if (!isTemporary(answer) && !/json/.test(type)) throw new SignInRequired("Canvas needs a sign-in.");
   return answer;
 };
+
+const queues = new WeakMap();
+
+// Calls that share a connection share its limit too.
+function limited(connection, send) {
+  if (!queues.has(connection)) queues.set(connection, { open: 0, waiting: [] });
+  const queue = queues.get(connection);
+  return async (request) => {
+    if (queue.open >= PARALLEL) await new Promise((resolve) => queue.waiting.push(resolve));
+    else queue.open += 1;
+    try {
+      return await send(request);
+    } finally {
+      const next = queue.waiting.shift();
+      if (next) next();
+      else queue.open -= 1;
+    }
+  };
+}
+
+/**
+ * Starts the requests that the same call needed last time all at once, because each trip to
+ * Canvas can take longer than the answer. Every answer is still new. One that turns out not
+ * to be needed is dropped, and anything that wasn't expected is requested as usual.
+ */
+function planned(send, urls = []) {
+  const asked = new Set();
+  const early = new Map(
+    urls.map((url) => {
+      const answer = send({ url, timeout: REQUEST_MS });
+      answer.catch(() => {});
+      return [url, answer];
+    })
+  );
+  return {
+    asked,
+    send: (request) => {
+      asked.add(request.url);
+      const answer = early.get(request.url);
+      early.delete(request.url);
+      return answer ?? send(request);
+    },
+  };
+}
 
 const isRateLimit = ({ status, text }) => status === 429 || (status === 403 && /rate limit/i.test(text));
 const isTemporary = (response) => response.status === 0 || response.status >= 500 || isRateLimit(response);
@@ -115,17 +161,23 @@ function createApi(send) {
   return { getAll, get };
 }
 
-/** A session source that signs in to Canvas and then runs `query` with the API. */
-export const canvas = (query) => ({
+/**
+ * A session source that signs in to Canvas and then runs `query` with the API.
+ * Calls with the same `key` are expected to need the same requests.
+ */
+export const canvas = (query, key) => ({
   name: "Canvas",
   query,
   url: `${HOME}${API}users/self`,
-  readDirectly: async (http) => {
-    const api = createApi(fetchDirectly(http));
+  readDirectly: async (http, plans) => {
+    const send = limited(http, fetchDirectly(http));
     // Canvas shows some courses to anyone, so an answer alone doesn't prove the session is still good.
-    const [session, result] = await Promise.allSettled([api.get(`${API}users/self`), query(api)]);
+    const check = createApi(send).get(`${API}users/self`);
+    const plan = planned(send, plans.get(key));
+    const [session, result] = await Promise.allSettled([check, query(createApi(plan.send))]);
     if (session.status === "rejected") throw session.reason;
     if (result.status === "rejected") throw result.reason;
+    if (key) plans.set(key, [...plan.asked].slice(0, MAX_PLANNED));
     return { result: result.value };
   },
   createReader: () => {
@@ -133,7 +185,7 @@ export const canvas = (query) => ({
     return async (page) => {
       const { origin, pathname } = new URL(page.url());
       if (origin !== HOME || pathname.startsWith("/login")) return null;
-      const api = createApi((request) => page.evaluate(fetchInPage, request));
+      const api = createApi(limited(page, (request) => page.evaluate(fetchInPage, request)));
       try {
         await api.get(`${API}users/self`);
       } catch (error) {
@@ -149,15 +201,6 @@ export const canvas = (query) => ({
   },
 });
 
-/** Runs `work` for each item, a few at a time, so Canvas isn't flooded. Keeps the order. */
-export async function inBatches(items, work) {
-  const results = [];
-  for (let i = 0; i < items.length; i += PARALLEL) {
-    results.push(...(await Promise.all(items.slice(i, i + PARALLEL).map(work))));
-  }
-  return results;
-}
-
 /**
  * Lists courses with term and scores. Once a term ends, Canvas lists most courses
  * by id only, but still describes them when asked for one at a time.
@@ -167,13 +210,15 @@ export async function listCourses(api) {
   const courses = await api.get(`${API}courses?${include}&state[]=available&state[]=completed&per_page=100`);
   const unnamed = courses.filter((course) => !course.name);
   const details = new Map();
-  await inBatches(unnamed, async ({ id }) => {
-    try {
-      details.set(id, await api.get(`${API}courses/${id}?${include}`));
-    } catch (error) {
-      if (!(error instanceof CanvasRefused)) throw error;
-    }
-  });
+  await Promise.all(
+    unnamed.map(async ({ id }) => {
+      try {
+        details.set(id, await api.get(`${API}courses/${id}?${include}`));
+      } catch (error) {
+        if (!(error instanceof CanvasRefused)) throw error;
+      }
+    })
+  );
   return courses.map((course) => details.get(course.id) ?? course);
 }
 

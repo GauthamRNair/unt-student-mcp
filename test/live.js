@@ -47,9 +47,9 @@ const csvProbe = {
 };
 
 const checks = {
-  canvas: ["Canvas", canvas(listCourses), ({ result }) => `${result.length} courses, ${result.filter((c) => c.name).length} named`],
-  due: ["Canvas work this term", canvas(termWork), ({ result }) => `${result.length} current courses, ${result.flatMap((c) => c.assignments ?? []).length} assignments`],
-  changes: ["Canvas changes", canvas(activity), ({ result }) => `${result.work.length} current courses, ${result.announcements.length} recent announcements`],
+  canvas: ["Canvas", canvas(listCourses, "courses"), ({ result }) => `${result.length} courses, ${result.filter((c) => c.name).length} named`],
+  due: ["Canvas work this term", canvas(termWork, "term work"), ({ result }) => `${result.length} current courses, ${result.flatMap((c) => c.assignments ?? []).length} assignments`],
+  changes: ["Canvas changes", canvas(activity, "changes"), ({ result }) => `${result.work.length} current courses, ${result.announcements.length} recent announcements`],
   myunt: ["myUNT", classSchedule, ({ term, classes }) => `${classes.length} classes, term ${term ? "found" : "missing"}`],
   mealplan: ["Meal plan", mealPlan, (accounts) => `${accounts.length} accounts, ${accounts.filter((a) => a.balance !== null).length} with a balance`],
   history: [
