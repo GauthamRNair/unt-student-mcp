@@ -126,7 +126,7 @@ npm install
 npm test
 ```
 
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Every pull request gets the same test, compared with `main`.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Pull requests that touch the server get the same test, with before and after images posted as a comment.
 
 Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
 

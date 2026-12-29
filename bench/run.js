@@ -4,9 +4,11 @@
 // Options: --runs=N (default 3), --out=FOLDER (default dist/bench)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { measure, NETWORK_MS } from "./measure.js";
-import { htmlReport } from "./report.js";
+import { launchBrowser } from "../src/browser.js";
+import { comparison, htmlReport } from "./report.js";
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => args.find((arg) => arg.startsWith(`--${name}=`))?.split("=")[1] ?? fallback;
@@ -71,5 +73,18 @@ writeFileSync(join(out, "summary.md"), markdown);
 writeFileSync(join(out, "results.json"), JSON.stringify(results.map(({ root, samples }) => ({ root, samples }))));
 writeFileSync(join(out, "profile.cpuprofile"), JSON.stringify(current.cpu));
 writeFileSync(join(out, "report.html"), htmlReport({ samples: current.samples, cpu: current.cpu, rows: [header, ...rows], phases, setup }));
+if (before) {
+  const [old] = results;
+  // Sample counts stay in the summary, to keep the image readable.
+  const short = [header, ...rows].map((row) => row.slice(0, 4));
+  const file = resolve(out, "comparison.html");
+  writeFileSync(file, comparison({ before: old, after: current, rows: short, setup }));
+  const browser = await launchBrowser({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1464, height: 900 }, deviceScaleFactor: 2, colorScheme: "light" });
+  const page = await context.newPage();
+  await page.goto(pathToFileURL(file).href);
+  await page.screenshot({ path: join(out, "comparison.png"), fullPage: true });
+  await browser.close();
+}
 console.log(markdown);
 process.exit(0);
