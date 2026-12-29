@@ -1,0 +1,86 @@
+{
+  "manifest_version": "0.3",
+  "name": "unt-student-mcp",
+  "display_name": "UNT Student (unofficial)",
+  "version": "0.1.0",
+  "description": "Check your UNT classes, Canvas coursework and meal plan balance.",
+  "long_description": "Reads your Canvas courses and assignments, class schedule, and meal plan balance and transactions. You sign in to UNT yourself in a browser window; your password is never read or stored by the extension. Unofficial, and not affiliated with or approved by the University of North Texas or Instructure.",
+  "author": {
+    "name": "GauthamRNair",
+    "url": "https://github.com/GauthamRNair"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GauthamRNair/unt-student-mcp.git"
+  },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "src/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/src/index.js"
+      ],
+      "env": {
+        "UNT_CANVAS": "${user_config.canvas}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "get_meal_plan",
+      "description": "Meal plan balances and recent transactions"
+    },
+    {
+      "name": "get_class_schedule",
+      "description": "Registered classes from myUNT"
+    },
+    {
+      "name": "list_courses",
+      "description": "Canvas courses with scores"
+    },
+    {
+      "name": "get_assignments",
+      "description": "Assignments in one course with scores and status"
+    },
+    {
+      "name": "get_assignment_groups",
+      "description": "Grading categories and weights"
+    },
+    {
+      "name": "get_todo",
+      "description": "Canvas to-do list"
+    },
+    {
+      "name": "get_announcements",
+      "description": "Recent course announcements"
+    },
+    {
+      "name": "canvas_get",
+      "description": "Read any Canvas REST API path"
+    },
+    {
+      "name": "sign_out",
+      "description": "Forget the current UNT session"
+    }
+  ],
+  "user_config": {
+    "canvas": {
+      "type": "boolean",
+      "title": "Canvas tools",
+      "description": "Instructure has not approved this extension for Canvas. Turn this off to use only the meal plan and schedule tools.",
+      "default": true,
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=20"
+    }
+  }
+}

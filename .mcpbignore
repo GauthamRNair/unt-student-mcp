@@ -1,0 +1,10 @@
+.git*
+.github/
+.mcpbignore
+dist/
+test/
+package-lock.json
+*.d.ts
+*.d.mts
+*.d.cts
+*.map

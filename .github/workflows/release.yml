@@ -1,0 +1,21 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm ci --omit=dev
+      - run: mkdir dist && npm run bundle
+      - run: gh release create "$GITHUB_REF_NAME" dist/unt-student-mcp.mcpb --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

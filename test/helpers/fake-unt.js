@@ -1,0 +1,128 @@
+// Stand-ins for the UNT sites. Structure matches the real pages; all data is made up.
+const document = (body) => `<!doctype html><body>${body}</body>`;
+const page = (body) => ({ contentType: "text/html", body: document(body) });
+const redirect = (url) => page(`<script>location.replace(${JSON.stringify(url)})</script>`);
+
+const PLAN = "https://mealplans.unt.edu";
+const SSO = "https://sso.unt.edu/idp";
+const MYUNT = "https://my.unt.edu";
+const CANVAS = "https://unt.instructure.com";
+const MICROSOFT = "https://login.microsoftonline.com/saml";
+
+const transaction = (when, description, amount) => `
+  <tr><td class="jsa_month">${when}</td><td class="jsa_desc">${description}</td>
+  <td class="jsa_amount"><span class="sr-only">Amount</span>${amount}<div>Transaction Balance $99.00</div></td></tr>`;
+
+const balances = page(`
+  <h3 class="table-heading">Flex</h3>
+  <table><thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead><tbody>
+    ${transaction("", "Current Balance", "$1,234.50")}
+    ${transaction("1/12/2030 12:01PM", "Example Cafe &amp; Grill", "-$8.25")}
+    ${transaction("1/11/2030 09:30AM", "Example Market", "-$3.00")}
+  </tbody></table>
+  <h3 class="table-heading">Meal Swipes</h3>
+  <table><tbody>${transaction("", "Current Balance", "Unlimited")}</tbody></table>`);
+
+const section = (cls, row, number, classNumber, days, times, room) => `
+  <tr id="STDNT_ENRL_SSVW$${cls}_row_${row}"><td>Section ${number} - Class Nbr ${classNumber}</td>
+  <td><span id="DERIVED_SSR_FL_SSR_ST_END_DT1$${row}">01/14/2030 - 05/10/2030</span></td>
+  <td><span id="DERIVED_SSR_FL_SSR_DAYS1$${row}">Days: ${days}</span>
+      <span id="DERIVED_SSR_FL_SSR_DAYSTIMES1$${row}">Times: ${times}</span></td>
+  <td><span id="DERIVED_SSR_FL_SSR_DRV_ROOM1$${row}">${room}</span></td></tr>`;
+
+const course = (cls, label, units, sections) => `
+  <a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$${cls}">${label}</a>
+  <table><tr id="STDNT_ENRL_SSV1$${cls}_row_0"><td>Enrolled</td><td>${units}</td><td>Graded</td><td></td></tr></table>
+  <table>${sections}</table>`;
+
+const shell = (user, body) => page(`<div id="pt_sp_ss" user="${user}"></div>${body}`);
+
+const classes = shell(
+  "student",
+  `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span>
+   <div class="GBSA_class-change-dz"><button data-class-nbr="1002"></button>
+     <div class="GBSA_class-change-heading">Class removed</div><p>EXAM 1000 was removed.</p></div>` +
+    course(0, "EXAM 1000   INTRO TO EXAMPLES", "3.00",
+      section(0, 0, "401", "1001", "None", "None", "Internet") +
+      section(0, 1, "205", "1002", "Monday Wednesday", "2:00PM to 3:20PM", "HALL   101")) +
+    course(1, "EXAM 2000   EXAMPLE LAB", "1.00",
+      section(1, 2, "501", "1003", "Friday", "9:00AM to 11:50AM", "LAB 2"))
+);
+
+const loginForm = '<form method="post"><input name="user" id="userid"><input name="password" type="password"><button>Sign in</button></form>';
+
+const json = (body, { status = 200, next } = {}) => ({
+  status,
+  contentType: "application/json",
+  headers: next ? { link: `<${CANVAS}${next}>; rel="next"` } : {},
+  body: `while(1);${JSON.stringify(body)}`,
+});
+const refused = json({ status: "unauthorized", errors: [{ message: "user not authorized" }] }, { status: 401 });
+
+const term = { name: "Spring 2030", start_at: "2030-01-14T00:00:00Z", end_at: "2030-05-10T00:00:00Z" };
+const api = {
+  "/api/v1/users/self": json({ id: 1, name: "Example Student" }),
+  "/api/v1/courses": json([{ id: 10, name: "Examples", term }, { id: 11 }], { next: "/api/v1/courses?page=2" }),
+  "/api/v1/courses?page=2": json([{ id: 12 }]),
+  "/api/v1/courses/11": json({ id: 11, name: "Past Examples", term: { name: "Fall 2029" } }),
+  "/api/v1/courses/12": refused,
+};
+
+/**
+ * Serves the fake sites. `student` signs in by hand, as a person would.
+ * Sign-in state lives in cookies, as on the real sites.
+ */
+export function fakeUnt({ loop = false, noClasses = false } = {}) {
+  const visited = [];
+
+  const respond = (request) => {
+    const url = new URL(request.url());
+    const signedIn = (name) => (request.headers().cookie ?? "").includes(name);
+    const submitted = request.method() === "POST";
+    const withCookie = (response, name) => ({
+      ...response,
+      headers: { "set-cookie": `${name}=1; Path=/; Secure` },
+    });
+    visited.push(url.host + url.pathname);
+
+    if (url.origin === PLAN) {
+      if (url.pathname === "/index.php") return balances;
+      if (url.pathname === "/return" && !loop) return withCookie(redirect(`${PLAN}/index.php?skey=x`), "plan");
+      return signedIn("plan") ? redirect(`${PLAN}/index.php?skey=x`) : redirect(SSO);
+    }
+    if (url.href.startsWith(SSO)) return submitted ? redirect(`${PLAN}/return`) : page(loginForm);
+    if (url.origin === MYUNT) {
+      if (url.searchParams.get("cmd") === "login") {
+        return submitted ? withCookie(redirect(`${MYUNT}/home`), "myunt") : page(loginForm);
+      }
+      if (url.pathname === "/home") return shell("student", "Home");
+      if (!signedIn("myunt")) return shell("GUEST", "Class search");
+      return noClasses ? shell("student", "Select a term") : classes;
+    }
+    if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(loginForm);
+    if (url.origin === CANVAS) {
+      if (url.pathname === "/login") return redirect(MICROSOFT);
+      if (url.pathname === "/login/callback") return withCookie(redirect(`${CANVAS}/`), "canvas");
+      if (url.pathname === "/") return page("Dashboard");
+      if (!signedIn("canvas")) return json({ status: "unauthenticated" }, { status: 401 });
+      const pageNumber = url.searchParams.get("page");
+      return api[url.pathname + (pageNumber ? `?page=${pageNumber}` : "")] ?? json({ errors: [] }, { status: 404 });
+    }
+    return null;
+  };
+
+  return {
+    visited,
+    prepare: (context) =>
+      context.route("**/*", async (route) => {
+        const response = respond(route.request());
+        await (response ? route.fulfill(response) : route.abort());
+      }),
+  };
+}
+
+export async function signInByHand(page) {
+  await page.locator("#userid").fill("student");
+  await page.locator('input[type="password"]').fill("secret");
+  await page.locator("button").click();
+}

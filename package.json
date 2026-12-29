@@ -1,0 +1,24 @@
+{
+  "name": "unt-student-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for University of North Texas students: Canvas, class schedule and meal plan",
+  "private": true,
+  "type": "module",
+  "bin": "src/index.js",
+  "files": ["src"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "bundle": "npx --yes @anthropic-ai/mcpb pack . dist/unt-student-mcp.mcpb"
+  },
+  "keywords": ["mcp", "unt", "university-of-north-texas", "canvas-lms", "class-schedule", "meal-plan"],
+  "repository": { "type": "git", "url": "git+https://github.com/GauthamRNair/unt-student-mcp.git" },
+  "author": "GauthamRNair",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.66.0",
+    "zod": "^3.25.76"
+  }
+}

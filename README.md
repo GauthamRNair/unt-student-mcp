@@ -1,0 +1,127 @@
+# unt-student-mcp
+
+An MCP server that lets your AI assistant look up your University of North Texas coursework, class schedule and meal plan balance.
+
+> "What's due this week, and what am I missing in Calculus?"
+>
+> "How much Flex do I have left, and what have I spent it on this week?"
+>
+> "What's my first class on Tuesday, and where is it?"
+
+This is an unofficial student project. It is not affiliated with or endorsed by UNT or Instructure.
+
+> [!NOTE]
+> This version has been tested against stand-in pages, not yet against the live UNT sites.
+
+> [!IMPORTANT]
+> Instructure's [API policy](https://www.instructure.com/policies/canvas-api-policy) prohibits connecting to Canvas through MCP servers it has not approved, and it has not approved this one. Using the Canvas tools could cost you access to Canvas. You can [turn them off](#turning-off-canvas) and keep the rest.
+
+## Install
+
+You need Google Chrome or Microsoft Edge. On Linux, Chromium also works.
+
+### Claude Desktop
+
+Download `unt-student-mcp.mcpb` from the [latest release](https://github.com/GauthamRNair/unt-student-mcp/releases/latest) and double-click it. Nothing else is required.
+
+### Other apps
+
+These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com).
+
+**Claude Code**
+
+```sh
+claude mcp add --scope user unt-student -- npx -y github:GauthamRNair/unt-student-mcp
+```
+
+**Codex**
+
+```sh
+codex mcp add unt-student -- npx -y github:GauthamRNair/unt-student-mcp
+```
+
+**Cursor, Windsurf and most other clients** use this JSON in their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "unt-student": {
+      "command": "npx",
+      "args": ["-y", "github:GauthamRNair/unt-student-mcp"]
+    }
+  }
+}
+```
+
+VS Code uses the same entry, but under `"servers"` instead of `"mcpServers"`. If a client on Windows can't start `npx`, set the command to `cmd` and put `"/c", "npx"` at the start of `args`.
+
+To confirm that a supported browser is found:
+
+```sh
+npx -y github:GauthamRNair/unt-student-mcp --check
+```
+
+## Signing in
+
+The first time you ask for something, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself. Canvas, myUNT and the meal plan site have separate sign-ins, so each one asks the first time you use it.
+
+You will be asked again after you quit the app or when UNT ends the session.
+
+## Tools
+
+| Tool | What it returns |
+| --- | --- |
+| `get_meal_plan` | Balances and recent transactions from mealplans.unt.edu |
+| `get_class_schedule` | Registered classes from myUNT: sections, days, times, rooms and units |
+| `list_courses` | Canvas courses with current and final scores |
+| `get_assignments` | Assignments in one course: due dates, scores, status and grading category |
+| `get_assignment_groups` | Grading categories, weights and drop rules for one course |
+| `get_todo` | Your Canvas to-do list |
+| `get_announcements` | Recent announcements in the courses you name |
+| `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
+| `sign_out` | Nothing. Forgets the current session |
+
+The server only reads. It can't submit work, send messages, change your classes or spend money. The schedule covers the term myUNT opens by default and leaves out waitlisted classes.
+
+### Turning off Canvas
+
+In Claude Desktop, open the extension's settings and turn off **Canvas tools**. In other apps, set the environment variable `UNT_CANVAS` to `false`:
+
+```json
+"env": { "UNT_CANVAS": "false" }
+```
+
+## Privacy
+
+- You type your password into UNT's page. The server doesn't read it or save it.
+- Session cookies are kept in memory and are gone when the app quits. The server writes no files.
+- Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
+
+UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.
+
+## Troubleshooting
+
+**The meal plan site keeps asking you to sign in.** Turn off your VPN and try again.
+
+**No supported browser is found.** Set the environment variable `UNT_BROWSER` to the full path of Chrome, Edge or Chromium.
+
+**The server runs on a computer without a screen.** That isn't supported yet, because you need to see the sign-in window.
+
+**myUNT doesn't load.** It is often down for maintenance in the evening and at weekends. Try again later.
+
+**Results are empty or wrong.** UNT may have changed the page. Please [open an issue](https://github.com/GauthamRNair/unt-student-mcp/issues), and leave out your name, ID, grades and balances.
+
+## Development
+
+```sh
+git clone https://github.com/GauthamRNair/unt-student-mcp.git
+cd unt-student-mcp
+npm install
+npm test
+```
+
+The tests use made-up pages and never contact UNT. Pushing a `v*` tag builds the Claude Desktop extension and publishes a release.
+
+## License
+
+[MIT](LICENSE)

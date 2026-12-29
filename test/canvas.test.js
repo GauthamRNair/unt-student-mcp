@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { apiUrl, inTerm } from "../src/canvas.js";
+import { createServer } from "../src/server.js";
+
+// Calls a tool against canned API responses, matched by the start of the path.
+async function call(t, name, args, responses) {
+  const requested = [];
+  const get = async (path) => {
+    requested.push(path);
+    return responses.find(([prefix]) => path.startsWith(prefix))[1];
+  };
+  const api = { get, getAll: async (path) => ({ data: await get(path), truncated: false }) };
+  // Runs the tool's query directly, standing in for a signed-in Canvas page.
+  const session = { read: async (source) => ({ result: await source.query(api) }) };
+  const [ours, theirs] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await Promise.all([createServer(session).connect(theirs), client.connect(ours)]);
+  t.after(() => client.close());
+  const { content, isError } = await client.callTool({ name, arguments: args });
+  return { isError, requested, result: isError ? content[0].text : JSON.parse(content[0].text) };
+}
+
+test("API paths can't leave the Canvas API", () => {
+  assert.equal(apiUrl("/api/v1/courses?page=2"), "https://unt.instructure.com/api/v1/courses?page=2");
+  assert.match(apiUrl("/api/v1/conversations/5"), /auto_mark_as_read=false/);
+  for (const path of ["/api/v1/../../logout", "/api/v1/%2e%2e/%2e%2e/logout", "//evil.example/api/v1/x", "https://evil.example/api/v1/x"]) {
+    assert.throws(() => apiUrl(path), /Only Canvas paths/);
+  }
+});
+
+test("terms match by date or by name", () => {
+  const term = { name: "Spring 2030", start_at: "2030-01-14T00:00:00Z", end_at: "2030-05-10T00:00:00Z" };
+  const february = Date.parse("2030-02-01");
+  assert.equal(inTerm(term, "current", february), true);
+  assert.equal(inTerm(term, "current", Date.parse("2030-08-01")), false);
+  assert.equal(inTerm({ name: "Ongoing" }, "current", february), false);
+  assert.equal(inTerm(term, "spring 2030"), true);
+  assert.equal(inTerm(undefined, "Fall"), false);
+  assert.equal(inTerm(undefined, "all"), true);
+});
+
+test("assignments carry their category and submission", async (t) => {
+  const { result } = await call(t, "get_assignments", { course_id: 10 }, [
+    ["/api/v1/courses/10/assignments?", [
+      { id: 1, name: "Essay", assignment_group_id: 7, due_at: null, points_possible: 10, html_url: "u", submission: { score: 9, workflow_state: "graded", late: true } },
+      { id: 2, name: "Practice", assignment_group_id: 8, omit_from_final_grade: true },
+    ]],
+    ["/api/v1/courses/10/assignment_groups", [{ id: 7, name: "Writing", group_weight: 40 }]],
+  ]);
+  const [essay, practice] = result;
+  assert.deepEqual([essay.category, essay.category_weight, essay.score, essay.late, essay.counts_toward_grade], ["Writing", 40, 9, true, true]);
+  assert.deepEqual([practice.category, practice.score, practice.missing, practice.counts_toward_grade], [null, null, false, false]);
+});
+
+test("to-do items cover assignments and quizzes", async (t) => {
+  const { result } = await call(t, "get_todo", {}, [
+    ["/api/v1/users/self/todo", [
+      { type: "submitting", context_name: "Examples", assignment: { name: "Essay", due_at: "2030-02-01" } },
+      { type: "submitting", quiz: { title: "Quiz 1" } },
+    ]],
+  ]);
+  assert.deepEqual(result.map((item) => item.name), ["Essay", "Quiz 1"]);
+});
+
+test("announcements ask for each course", async (t) => {
+  const { result, requested } = await call(t, "get_announcements", { course_ids: [10, 11] }, [
+    ["/api/v1/announcements", [{ context_code: "course_10", title: "Welcome" }]],
+  ]);
+  assert.equal(result[0].course_id, 10);
+  const query = new URL(requested[0], "https://example.test").searchParams;
+  assert.deepEqual(query.getAll("context_codes[]"), ["course_10", "course_11"]);
+});
