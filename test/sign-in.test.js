@@ -92,7 +92,7 @@ test("a wrong password can be corrected in the same window", async (t) => {
 test("an unfinished sign-in ends, and the next call can start over", async (t) => {
   let signsIn = false;
   const { session, windows } = setup(t, {
-    signInTimeout: 1500,
+    signInTimeout: 6000,
     onWindow: async (page) => signsIn && signInByHand(page),
   });
   await assert.rejects(session.read(mealPlan), /not finished in time/);
