@@ -83,6 +83,8 @@ test("between terms nothing is asked about announcements", async () => {
   const api = { get: async (path) => (asked.push(path), []) };
   assert.deepEqual((await activity(api)).announcements, []);
   assert.equal(asked.length, 1);
+  const { changes } = findChanges({ readAt: START, work: [], announcements: [] }, {});
+  assert.match(changes.note, /no courses in a term that is running/);
 });
 
 test("the saved file holds due dates but no names or scores", async (t) => {

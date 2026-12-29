@@ -22,7 +22,7 @@ export function createServer(session, { canvas = true, stores } = {}) {
       title: "Get meal plan",
       description: `The user's UNT meal plan balances (Flex, Dining Dollars, swipes) and recent transactions, newest first. Amounts are in dollars unless the plan counts swipes, and spending is negative. ${SIGN_IN_NOTE}`,
       inputSchema: {
-        transactions: z.number().int().min(0).max(50).default(10).describe("Most recent transactions per account"),
+        transactions: z.number().int().min(0).max(50).default(10).describe("Most recent transactions per account. The site itself may list only the last few"),
         fresh,
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
