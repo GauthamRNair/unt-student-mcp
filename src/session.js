@@ -121,7 +121,8 @@ export class Session {
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
-    this.#plans.clear();
+    // A read still under way keeps the old one, so nothing it adds outlives the sign-out.
+    this.#plans = new Map();
     this.#loop = null;
   }
 
