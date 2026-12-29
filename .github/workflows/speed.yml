@@ -56,7 +56,7 @@ jobs:
             echo
             echo "![Timelines and flame graphs, before and after]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/speed-images/$file?raw=true)"
             echo
-            echo "Identical code usually differs by 1 to 2% per tool here, and server start by up to 10%. The [full report]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) is attached to the run."
+            echo "Identical code can differ by up to 10% here. A first call can also jump by 500 ms, because sign-in pages are checked every half second. The [full report]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) is attached to the run."
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
         env:
