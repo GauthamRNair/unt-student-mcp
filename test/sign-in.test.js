@@ -9,7 +9,7 @@ import { setup } from "./helpers/setup.js";
 test("slow sign-in: the call returns early and a later call gets the data", async (t) => {
   let finish;
   const { session, windows } = setup(t, {
-    replyWithin: 6000,
+    replyWithin: 10_000,
     onWindow: (page) => new Promise((resolve) => (finish = () => resolve(signInByHand(page)))),
   });
   await assert.rejects(session.read(mealPlan), /window is open.*UNT Meal Plans/);
@@ -36,9 +36,37 @@ test("closing the window is reported", async (t) => {
   await assert.rejects(session.read(mealPlan), /closed before sign-in finished/);
 });
 
-test("a sign-in loop suggests turning off a VPN", async (t) => {
-  const { session } = setup(t, { site: { loop: true } });
-  await assert.rejects(session.read(mealPlan), /VPN/);
+for (const source of [mealPlan, canvas(listCourses)]) {
+  test(`${source.name}: being asked again after signing in is reported as a loop`, async (t) => {
+    const { session, windows } = setup(t, { site: { loop: true } });
+    await assert.rejects(session.read(source), /asked for the sign-in again.*If the user is on a VPN/);
+    assert.equal(windows.length, 1);
+  });
+}
+
+test("canvas: taking time over the email step is not a loop", async (t) => {
+  const { session, unt, windows } = setup(t, {
+    onWindow: async (page) => {
+      await page.locator("#userid").waitFor();
+      await page.waitForTimeout(2000);
+      await signInByHand(page);
+    },
+  });
+  assert.equal((await session.read(canvas(listCourses))).result.length, 3);
+  assert.equal(windows.length, 1);
+  assert.ok(unt.visited.includes("unt.instructure.com/SAML2/Login"));
+});
+
+test("canvas: a wrong password can be corrected in the same window", async (t) => {
+  const { session, windows } = setup(t, {
+    onWindow: async (page) => {
+      await signInByHand(page, "wrong");
+      await page.getByText("Wrong password").waitFor();
+      await signInByHand(page);
+    },
+  });
+  assert.equal((await session.read(canvas(listCourses))).result.length, 3);
+  assert.equal(windows.length, 1);
 });
 
 test("signing out forgets the session", async (t) => {
@@ -77,12 +105,12 @@ test("a loop found after the reply is reported by the next call, without another
   let finish;
   const { session, windows } = setup(t, {
     site: { loop: true },
-    replyWithin: 6000,
+    replyWithin: 10_000,
     onWindow: (page) => new Promise((resolve) => (finish = () => resolve(signInByHand(page)))),
   });
   await assert.rejects(session.read(mealPlan), /window is open/);
   finish();
-  await assert.rejects(session.read(mealPlan), /VPN/);
+  await assert.rejects(session.read(mealPlan), /asked for the sign-in again/);
   assert.equal(windows.length, 1);
 });
 

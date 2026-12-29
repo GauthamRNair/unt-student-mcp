@@ -105,7 +105,7 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to a
 
 ## Troubleshooting
 
-**The meal plan site keeps asking you to sign in.** Turn off your VPN and try again.
+**A site asks you to sign in again right after you did.** If you use a VPN, turn it off and try once more. The meal plan site has done this on a VPN.
 
 **No supported browser is found.** Set the environment variable `UNT_BROWSER` to the full path of Chrome, Edge or Chromium.
 
@@ -124,7 +124,7 @@ npm install
 npm test
 ```
 
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
 
 ## License
 

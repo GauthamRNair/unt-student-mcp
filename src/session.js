@@ -166,14 +166,19 @@ export class Session {
   async #poll(page, source, { headless, deadline }) {
     const site = hostOf(source.url);
     const read = source.createReader();
-    let leftForLogin = false;
-    let returned = false;
     let awaySince = null;
+    // Goes from start to asked, submitted, returned and away. Redirects alone can't
+    // show a loop: Canvas passes through its own site on the way to the login page.
+    let signIn = "start";
 
     page.on("request", (request) => {
       if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
-      if (hostOf(request.url()) !== site) leftForLogin = true;
-      else if (leftForLogin) returned = true;
+      const onSite = hostOf(request.url()) === site;
+      if (signIn === "asked" && !onSite && request.method() === "POST") signIn = "submitted";
+      else if (signIn === "submitted" && onSite) signIn = "returned";
+    });
+    page.on("framenavigated", (frame) => {
+      if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
     await this.#open(page, source);
@@ -182,11 +187,15 @@ export class Session {
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
           if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
-          if (returned && hostOf(page.url()) !== site) {
-            throw new SignInLoop(
-              `UNT accepted the sign-in but ${source.name} asked for it again. ` +
-                "A VPN can cause this. Ask the user to turn it off, then try again."
-            );
+          if (hostOf(page.url()) !== site) {
+            if (signIn === "start") signIn = "asked";
+            if (signIn === "away") {
+              throw new SignInLoop(
+                `${source.name} asked for the sign-in again after it was submitted. ` +
+                  "The cause isn't known. If the user is on a VPN, turning it off may help. " +
+                  "Don't retry more than once, because repeated sign-ins can lock the account."
+              );
+            }
           }
         }
         value = await read(page);

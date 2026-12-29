@@ -3,7 +3,7 @@ export class UntError extends Error {}
 
 export class SignInRequired extends UntError {}
 
-/** UNT accepted the sign-in, but the site asked for it again. */
+/** The sign-in was submitted, but the site asked for it again. */
 export class SignInLoop extends UntError {}
 
 // Browser errors can quote full addresses, and UNT puts session keys in them.

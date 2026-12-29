@@ -8,7 +8,9 @@ const PLAN = "https://mealplans.unt.edu";
 const SSO = "https://sso.unt.edu/idp/profile/SAML2/Redirect/SSO";
 const MYUNT = "https://my.unt.edu";
 const CANVAS = "https://unt.instructure.com";
-const MICROSOFT = "https://login.microsoftonline.com/saml";
+const CANVAS_LOGIN = "https://example.iad.login.instructure.com/";
+const CANVAS_SSO = "https://sso.canvaslms.com/SAML2/Login";
+const MICROSOFT = "https://login.microsoftonline.com/example/saml2";
 
 const transaction = (when, description, amount) => `
   <tr><td class="jsa_month">${when}</td><td class="jsa_desc">${description}</td>
@@ -52,6 +54,21 @@ const classes = shell(
 
 const loginForm = '<form method="post"><input name="user" id="userid"><input name="password" type="password"><button>Sign in</button></form>';
 
+// Microsoft asks for the email first. The password box is already there, but see-through.
+const microsoftForm = `<form method="post"><input name="user" id="userid">
+  <input name="password" type="password" aria-hidden="true" tabindex="-1" style="opacity:0">
+  <button>Next</button></form>
+  <script>
+    const box = document.querySelector("[type=password]");
+    document.forms[0].addEventListener("submit", (event) => {
+      if (!box.hasAttribute("aria-hidden")) return;
+      event.preventDefault();
+      box.removeAttribute("aria-hidden");
+      box.style.opacity = 1;
+      document.querySelector("button").textContent = "Sign in";
+    });
+  </script>`;
+
 export const json = (body, { status = 200, next } = {}) => ({
   status,
   contentType: "application/json",
@@ -84,7 +101,7 @@ const assertion = page(`
 /**
  * Serves the fake sites. Sign-in state lives in cookies, as on the real sites.
  * Tests can change `site` at any time:
- *   loop       the meal plan site forgets every sign-in
+ *   loop       the meal plan site and Canvas forget every sign-in
  *   expired    every session has ended until the next sign-in
  *   down       host that answers 503
  *   offline    host that can't be reached
@@ -131,10 +148,16 @@ export function fakeUnt(site = {}) {
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
       return site.schedule === undefined ? classes : shell("student", site.schedule);
     }
-    if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(loginForm);
+    // Canvas's login goes through two other hosts and then back through Canvas.
+    if (url.href === CANVAS_LOGIN) return redirect(CANVAS_SSO);
+    if (url.href === CANVAS_SSO) return redirect(`${CANVAS}/SAML2/Login`);
+    if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(microsoftForm);
     if (url.origin === CANVAS) {
-      if (url.pathname === "/login") return redirect(MICROSOFT);
-      if (url.pathname === "/login/callback") return withCookie(redirect(`${CANVAS}/`), "canvas");
+      if (url.pathname === "/login") return redirect(CANVAS_LOGIN);
+      if (url.pathname === "/SAML2/Login") return redirect(MICROSOFT);
+      if (url.pathname === "/login/callback") {
+        return site.loop ? redirect(`${CANVAS}/login`) : withCookie(redirect(`${CANVAS}/`), "canvas");
+      }
       if (url.pathname === "/") return page("Dashboard");
       if (!signedIn("canvas")) return json({ status: "unauthenticated" }, { status: 401 });
       const pageNumber = url.searchParams.get("page");
@@ -156,8 +179,12 @@ export function fakeUnt(site = {}) {
   };
 }
 
+// Pauses as a person would, so the server sees the login page before it is sent.
 export async function signInByHand(page, password = "secret") {
   await page.locator("#userid").fill("student");
-  await page.locator('input[type="password"]').fill(password);
-  await page.locator("button").click();
+  await page.waitForTimeout(1500);
+  const next = page.getByRole("button", { name: "Next" });
+  if (await next.isVisible()) await next.click();
+  await page.locator('input[type="password"]:not([aria-hidden])').fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
 }
