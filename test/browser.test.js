@@ -15,8 +15,8 @@ test("a browser that starts but never opens a page is replaced", async (t) => {
   const session = new Session({
     blankPageTimeout: 3000,
     prepare,
-    launch: async (options) => {
-      if (events.length) return launchBrowser(options);
+    launch: async () => {
+      if (events.length) return launchBrowser({ headless: true });
       return {
         newContext: never,
         markStalled: () => events.push("stalled"),
