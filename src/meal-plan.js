@@ -43,18 +43,30 @@ function readAccounts() {
 export const mealPlan = {
   name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
-  createReader: () => async (page) => {
-    const url = new URL(page.url());
-    if (url.origin !== HOME || url.pathname !== "/index.php") return null;
-    await page.waitForLoadState("load");
-    const accounts = await page.evaluate(readAccounts);
-    if (!accounts.length) return null;
-    if (accounts.every((account) => account.balance === null)) {
-      throw new UntError("UNT Meal Plans opened, but no balance could be found on the page. The page may have changed.");
-    }
-    return accounts.map((account) => ({
-      ...account,
-      transactions: account.transactions.map((t) => ({ ...t, when: toIso(t.when) })),
-    }));
+  // The login page asks for the password every time, even during a session.
+  reopen: true,
+  createReader: () => {
+    let openedLogin = false;
+    return async (page) => {
+      const url = new URL(page.url());
+      if (url.origin !== HOME || url.pathname !== "/index.php") return null;
+      await page.waitForLoadState("load");
+      const accounts = await page.evaluate(readAccounts);
+      if (!accounts.length) {
+        // Once the session ends, this page shows a login link in place of the balances.
+        if (!openedLogin && (await page.locator('a[href*="login.php"]').count())) {
+          openedLogin = true;
+          await page.goto(mealPlan.url, { waitUntil: "domcontentloaded" });
+        }
+        return null;
+      }
+      if (accounts.every((account) => account.balance === null)) {
+        throw new UntError("UNT Meal Plans opened, but no balance could be found on the page. The page may have changed.");
+      }
+      return accounts.map((account) => ({
+        ...account,
+        transactions: account.transactions.map((t) => ({ ...t, when: toIso(t.when) })),
+      }));
+    };
   },
 };

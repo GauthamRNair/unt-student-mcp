@@ -28,6 +28,8 @@ const balances = page(`
   <h3 class="table-heading">Meal Swipes</h3>
   <table><tbody>${transaction("", "Current Balance", "Unlimited")}</tbody></table>`);
 
+const signedOutPlan = page('<h1>My Meal Plan</h1><a href="login.php?cid=338&amp;">Log in</a>');
+
 const section = (cls, row, number, classNumber, days, times, room) => `
   <tr id="STDNT_ENRL_SSVW$${cls}_row_${row}"><td>Section ${number} - Class Nbr ${classNumber}</td>
   <td><span id="DERIVED_SSR_FL_SSR_ST_END_DT1$${row}">01/14/2030 - 05/10/2030</span></td>
@@ -115,6 +117,7 @@ const assertion = page(`
  */
 export function fakeUnt(site = {}) {
   const visited = [];
+  let justSignedIn = false;
 
   const respond = (request) => {
     const url = new URL(request.url());
@@ -132,12 +135,19 @@ export function fakeUnt(site = {}) {
     visited.push(url.host + url.pathname);
 
     if (url.origin === PLAN) {
-      if (url.pathname === "/index.php") return site.mealPlan === undefined ? balances : page(site.mealPlan);
+      if (url.pathname === "/index.php") {
+        if (!signedIn("plan") || !url.searchParams.get("skey")) return signedOutPlan;
+        return site.mealPlan === undefined ? balances : page(site.mealPlan);
+      }
       if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
+        justSignedIn = !site.loop;
         const back = redirect(`${PLAN}/login.php?cid=338`);
         return site.loop ? back : withCookie(back, "plan");
       }
-      return signedIn("plan") ? redirect(`${PLAN}/index.php?skey=x&cid=338`) : redirect(`${SSO}?SAMLRequest=x`);
+      // The site asks for the password at every visit to this page, even when signed in.
+      const accepted = justSignedIn;
+      justSignedIn = false;
+      return accepted ? redirect(`${PLAN}/index.php?skey=x&cid=338`) : redirect(`${SSO}?SAMLRequest=x`);
     }
     if (url.href.startsWith(SSO)) {
       const step = url.searchParams.get("execution");
