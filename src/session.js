@@ -27,12 +27,14 @@ const close = (target) =>
  * for a login. Cookies are held in memory only, so quitting the MCP client ends
  * the session.
  *
- * A source is { name, url, createReader }. createReader returns a function that
- * is called with the page until it returns a value.
+ * A source is { name, url, createReader, reopen }. createReader returns a function
+ * that is called with the page until it returns a value. With `reopen`, later reads
+ * start from the page that was read last, not from `url`.
  */
 export class Session {
   #cookies;
-  #signedIn = new Set();
+  // Where each signed-in site was last read.
+  #signedIn = new Map();
   #signIn = null;
   #loop = null;
   #queue = Promise.resolve();
@@ -150,7 +152,7 @@ export class Session {
     try {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
-      this.#signedIn.add(source.name);
+      this.#signedIn.set(source.name, page.url());
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
@@ -220,7 +222,8 @@ export class Session {
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
-    await this.#open(page, source);
+    const reopened = headless && source.reopen && this.#signedIn.get(source.name);
+    await this.#open(page, source, reopened || source.url);
     while (Date.now() < deadline) {
       let value;
       try {
@@ -260,9 +263,9 @@ export class Session {
     );
   }
 
-  async #open(page, source) {
+  async #open(page, source, address) {
     const timeout = this.#options.loadTimeout;
-    const open = () => page.goto(source.url, { waitUntil: "domcontentloaded", timeout });
+    const open = () => page.goto(address, { waitUntil: "domcontentloaded", timeout });
     // After a timeout the page is still loading, and opening it again would cancel both.
     const response = await open().catch((error) => {
       if (page.isClosed() || !FAILED_FAST.test(error.message)) throw error;

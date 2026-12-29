@@ -122,6 +122,15 @@ test("an expired session asks for a new sign-in", async (t) => {
   assert.equal(windows.length, 2);
 });
 
+test("meal plan: repeat reads don't go back through the login page", async (t) => {
+  const { session, unt, windows } = setup(t);
+  const accounts = await session.read(mealPlan);
+  unt.visited.length = 0;
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.deepEqual(unt.visited, ["mealplans.unt.edu/index.php"]);
+  assert.equal(windows.length, 1);
+});
+
 test("canvas: a session that ends during a request asks for a new sign-in", async (t) => {
   const { session, unt, windows } = setup(t);
   unt.site.canvas = {
@@ -150,6 +159,7 @@ test("a frozen page is given up on and doesn't block later calls", async (t) => 
   await session.read(mealPlan);
   const frozen = {
     ...mealPlan,
+    reopen: false,
     createReader: () => (page) => page.evaluate(() => new Promise(() => {})),
     url: "https://unt.instructure.com/",
   };
