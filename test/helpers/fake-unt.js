@@ -199,9 +199,9 @@ export function fakeUnt(site = {}) {
 }
 
 // Pauses as a person would, so the server sees the login page before it is sent.
-export async function signInByHand(page, password = "secret") {
+export async function signInByHand(page, password = "secret", { pause = 1500 } = {}) {
   await page.locator("#userid").fill("student");
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(pause);
   const next = page.getByRole("button", { name: "Next" });
   if (await next.isVisible()) await next.click();
   await page.locator('input[type="password"]:not([aria-hidden])').fill(password);

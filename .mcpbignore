@@ -3,6 +3,7 @@
 .mcpbignore
 /dist/
 /test/
+/bench/
 /package-lock.json
 *.d.ts
 *.d.mts

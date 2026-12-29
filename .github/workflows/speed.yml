@@ -1,0 +1,65 @@
+name: Speed
+on:
+  pull_request:
+    paths: [src/**, bench/**, package.json, package-lock.json, .github/workflows/speed.yml]
+  workflow_dispatch:
+permissions:
+  contents: write # The images go on their own branch, so main doesn't fill up with them.
+  pull-requests: write
+concurrency:
+  group: speed-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check out the version to compare with
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add "$RUNNER_TEMP/before" "$BASE"
+          npm ci --prefix "$RUNNER_TEMP/before"
+          echo "BEFORE=$RUNNER_TEMP/before" >> "$GITHUB_ENV"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+      - run: node bench/run.js $BEFORE .
+      - run: cat dist/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: speed-report
+          path: dist/bench
+      - name: Post the before and after images
+        if: github.event_name == 'pull_request'
+        run: |
+          images="$RUNNER_TEMP/images"
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git clone --quiet --depth 1 --branch speed-images "$remote" "$images" || {
+            git init --quiet --initial-branch speed-images "$images"
+            git -C "$images" remote add origin "$remote"
+          }
+          file="pr-$PR/$HEAD.png"
+          mkdir -p "$images/pr-$PR"
+          cp dist/bench/comparison.png "$images/$file"
+          cd "$images"
+          git add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit --quiet -m "Speed of pull request $PR"
+          git push --quiet origin speed-images
+          {
+            echo "## Speed before and after"
+            echo
+            echo "![Timelines and flame graphs, before and after]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/speed-images/$file?raw=true)"
+            echo
+            echo "Identical code can differ by up to 10% here. A first call can also jump by 500 ms, because sign-in pages are checked every half second. The [full report]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) is attached to the run."
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
