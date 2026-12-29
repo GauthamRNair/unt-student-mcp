@@ -72,6 +72,20 @@ function limited(connection, send) {
   };
 }
 
+const checks = new WeakMap();
+
+// Calls made together need only one check that the session is still good.
+function checkSession(connection, send) {
+  let check = checks.get(connection);
+  if (!check) {
+    check = createApi(send).get(`${API}users/self`);
+    checks.set(connection, check);
+    const done = () => checks.delete(connection);
+    check.then(done, done);
+  }
+  return check;
+}
+
 /**
  * Starts the requests that the same call needed last time all at once, because each trip to
  * Canvas can take longer than the answer. Every answer is still new. One that turns out not
@@ -172,7 +186,7 @@ export const canvas = (query, key) => ({
   readDirectly: async (http, plans) => {
     const send = limited(http, fetchDirectly(http));
     // Canvas shows some courses to anyone, so an answer alone doesn't prove the session is still good.
-    const check = createApi(send).get(`${API}users/self`);
+    const check = checkSession(http, send);
     const plan = planned(send, plans.get(key));
     const [session, result] = await Promise.allSettled([check, query(createApi(plan.send))]);
     if (session.status === "rejected") throw session.reason;

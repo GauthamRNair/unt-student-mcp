@@ -245,3 +245,19 @@ test("canvas: no more than ten requests are open at once", async (t) => {
   assert.ok(most <= 10, `${most} at once`);
   assert.ok(most > 5);
 });
+
+test("canvas: calls made together share one session check, and the next call checks again", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(canvas(async () => true));
+  const checks = () => unt.direct.filter((path) => path === "/api/v1/users/self").length;
+  unt.site.slow = 100;
+  const read = () => session.read(canvas((api) => api.get("/api/v1/courses/11")));
+  await read();
+  const before = checks();
+  await Promise.all([read(), read(), read()]);
+  assert.equal(checks() - before, 1);
+  await read();
+  assert.equal(checks() - before, 2);
+  unt.site.expired = true;
+  assert.equal((await read()).result.id, 11);
+});
