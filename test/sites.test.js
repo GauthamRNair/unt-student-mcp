@@ -4,7 +4,7 @@ import { launchBrowser } from "../src/browser.js";
 import { canvas, listCourses } from "../src/canvas.js";
 import { mealPlan } from "../src/meal-plan.js";
 import { classSchedule } from "../src/schedule.js";
-import { json } from "./helpers/fake-unt.js";
+import { json, signInByHand } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
 
 test("meal plan: signs in once, then reuses the session", async (t) => {
@@ -167,4 +167,43 @@ test("schedule: a list that is still filling in is not taken as complete", async
   assert.equal((await session.read(classSchedule)).classes.length, 3);
   unt.site.schedule = filling(2);
   assert.equal((await session.read(classSchedule)).classes.length, 2);
+});
+
+test("canvas: calls made together are answered together, even while another site waits for a sign-in", async (t) => {
+  let release;
+  const student = new Promise((resolve) => (release = resolve));
+  let opened = 0;
+  const { session, unt } = setup(t, {
+    onWindow: async (page) => {
+      if (++opened === 2) await student;
+      await signInByHand(page);
+    },
+  });
+  await session.read(canvas(listCourses));
+  const plan = session.read(mealPlan);
+  unt.site.slow = 300;
+  const read = () => session.read(canvas((api) => api.get("/api/v1/courses/11")));
+  const start = Date.now();
+  const answers = await Promise.all([read(), read(), read(), read(), read()]);
+  const took = Date.now() - start;
+  unt.site.slow = 0;
+  assert.ok(answers.every(({ result }) => result.name === "Past Examples"));
+  assert.ok(took < 1200, `five reads of 300 ms took ${took} ms`);
+  release();
+  assert.equal((await plan).length, 2);
+});
+
+test("canvas: a sign-in to another site doesn't cut off a read under way", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(canvas(listCourses));
+  let finish;
+  const held = new Promise((resolve) => (finish = resolve));
+  unt.site.canvas = { "/api/v1/slow": json({ fine: true }) };
+  const slow = session.read(canvas(async (api) => {
+    await held;
+    return api.get("/api/v1/slow");
+  }));
+  await session.read(mealPlan);
+  finish();
+  assert.deepEqual((await slow).result, { fine: true });
 });

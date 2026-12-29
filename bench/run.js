@@ -60,7 +60,7 @@ const header = ["", ...(before ? ["Before", "After", "Change"] : ["Median"]), "S
 const table = [header, header.map((_, i) => (i ? "---:" : "---")), ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
 
 // Where the time goes in repeat calls, which are what people wait for most.
-const repeats = current.samples.filter((sample) => sample.phases && !/first call|Server|asked again/.test(sample.name));
+const repeats = current.samples.filter((sample) => sample.phases && !/first call|Server|asked again|at once/.test(sample.name));
 const phases = [...new Set(repeats.flatMap((sample) => Object.keys(sample.phases)))]
   .map((phase) => [phase, repeats.reduce((sum, sample) => sum + (sample.phases[phase] ?? 0), 0) / repeats.length])
   .sort((a, b) => b[1] - a[1]);

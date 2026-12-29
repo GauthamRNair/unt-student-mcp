@@ -12,7 +12,7 @@ const EMPTY_AFTER_MS = 10_000;
 // How long the list must stay the same to count as complete.
 const SETTLED_MS = 500;
 // A list that matches the last complete one only needs a second look.
-const SAME_AS_LAST_MS = 100;
+const SAME_AS_LAST_MS = 90;
 
 // Runs in the page.
 function readClasses() {

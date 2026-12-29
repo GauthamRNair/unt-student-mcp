@@ -98,12 +98,13 @@ function covered(spans) {
   return total;
 }
 
-async function timeCall(client, spans, [name, args = {}]) {
+async function timeCall(client, spans, ...calls) {
   spans.length = 0;
   const start = performance.now();
-  const result = await client.callTool({ name, arguments: args });
+  const results = await Promise.all(calls.map(([name, args = {}]) => client.callTool({ name, arguments: args })));
   const end = performance.now();
-  if (result.isError) throw new Error(`${name} failed: ${result.content[0].text}`);
+  const failed = results.find((result) => result.isError);
+  if (failed) throw new Error(`${calls[0][0]} failed: ${failed.content[0].text}`);
   const phases = {};
   for (const phase of new Set(spans.map((span) => span.phase))) {
     phases[phase] = covered(spans.filter((span) => span.phase === phase));
@@ -173,6 +174,8 @@ export async function measure(root, { profile = false } = {}) {
         const recent = await timeCall(client, spans, [name, args]);
         samples.push({ name, ...live }, { name: `${name}, asked again`, ...recent });
       }
+      const together = TOOLS.slice(3).map(([name, args]) => [name, { ...args, fresh: true }]);
+      samples.push({ name: "Five Canvas calls at once", ...(await timeCall(client, spans, ...together)) });
     }
     const cpu = inspector && (await inspector.post("Profiler.stop")).profile;
     return { samples, cpu };
