@@ -65,6 +65,10 @@
       "description": "Work due soon in every course, with your corrections"
     },
     {
+      "name": "get_changes",
+      "description": "New grades, assignments, moved due dates and announcements"
+    },
+    {
       "name": "correct_whats_due",
       "description": "Save a correction when Canvas is wrong. Canvas itself doesn't change"
     },
