@@ -101,13 +101,14 @@ export class Session {
     const { launch, prepare, readTimeout, signInTimeout } = this.#options;
     const browser = await launch({ headless });
     this.#browsers.add(browser);
+    let page;
     try {
       const context = await browser.newContext({
         storageState: this.#cookies,
         viewport: headless ? undefined : null,
       });
       await prepare(context, { headless });
-      const page = await context.newPage();
+      page = await context.newPage();
       const value = await this.#poll(page, source, {
         headless,
         deadline: Date.now() + (headless ? readTimeout : signInTimeout),
@@ -115,7 +116,7 @@ export class Session {
       this.#cookies = await context.storageState();
       return value;
     } catch (error) {
-      if (!headless && /has been closed/.test(error.message)) {
+      if (!headless && page?.isClosed()) {
         throw new Error("The sign-in window was closed before sign-in finished.");
       }
       throw error;

@@ -1,10 +1,11 @@
 // Stand-ins for the UNT sites. Structure matches the real pages; all data is made up.
 const document = (body) => `<!doctype html><body>${body}</body>`;
 const page = (body) => ({ contentType: "text/html", body: document(body) });
+// The real sites use 302s here, but Playwright would send the redirected request to the real site.
 const redirect = (url) => page(`<script>location.replace(${JSON.stringify(url)})</script>`);
 
 const PLAN = "https://mealplans.unt.edu";
-const SSO = "https://sso.unt.edu/idp";
+const SSO = "https://sso.unt.edu/idp/profile/SAML2/Redirect/SSO";
 const MYUNT = "https://my.unt.edu";
 const CANVAS = "https://unt.instructure.com";
 const MICROSOFT = "https://login.microsoftonline.com/saml";
@@ -68,6 +69,18 @@ const api = {
   "/api/v1/courses/12": refused,
 };
 
+// The sign-in service first shows a loading page that submits itself.
+const loading = page(`Loading Session Information
+  <form method="post" action="${SSO}?execution=e1s1"><input type="hidden" name="_eventId_proceed"></form>
+  <script>document.forms[0].submit()</script>`);
+
+// It then hands the result to the meal plan site with a form that submits itself.
+const assertion = page(`
+  <form method="post" action="${PLAN}/Shibboleth.sso/SAML2/POST">
+    <input type="hidden" name="RelayState" value="https&#x3a;&#x2f;&#x2f;mealplans.unt.edu&#x2f;login.php">
+    <input type="hidden" name="SAMLResponse" value="x"></form>
+  <script>document.forms[0].submit()</script>`);
+
 /**
  * Serves the fake sites. `student` signs in by hand, as a person would.
  * Sign-in state lives in cookies, as on the real sites.
@@ -87,10 +100,17 @@ export function fakeUnt({ loop = false, noClasses = false } = {}) {
 
     if (url.origin === PLAN) {
       if (url.pathname === "/index.php") return balances;
-      if (url.pathname === "/return" && !loop) return withCookie(redirect(`${PLAN}/index.php?skey=x`), "plan");
-      return signedIn("plan") ? redirect(`${PLAN}/index.php?skey=x`) : redirect(SSO);
+      if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
+        const back = redirect(`${PLAN}/login.php?cid=338`);
+        return loop ? back : withCookie(back, "plan");
+      }
+      return signedIn("plan") ? redirect(`${PLAN}/index.php?skey=x&cid=338`) : redirect(`${SSO}?SAMLRequest=x`);
     }
-    if (url.href.startsWith(SSO)) return submitted ? redirect(`${PLAN}/return`) : page(loginForm);
+    if (url.href.startsWith(SSO)) {
+      const step = url.searchParams.get("execution");
+      if (step === "e1s2") return submitted ? assertion : page(loginForm);
+      return step === "e1s1" && submitted ? redirect(`${SSO}?execution=e1s2`) : loading;
+    }
     if (url.origin === MYUNT) {
       if (url.searchParams.get("cmd") === "login") {
         return submitted ? withCookie(redirect(`${MYUNT}/home`), "myunt") : page(loginForm);

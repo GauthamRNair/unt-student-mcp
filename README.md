@@ -120,7 +120,7 @@ npm install
 npm test
 ```
 
-The tests use made-up pages and never contact UNT. Pushing a `v*` tag builds the Claude Desktop extension and publishes a release.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. Pushing a `v*` tag builds the Claude Desktop extension and publishes a release.
 
 ## License
 

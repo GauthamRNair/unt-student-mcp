@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test \"test/*.test.js\"",
+    "test:live": "node test/live.js",
     "bundle": "npx --yes @anthropic-ai/mcpb pack . dist/unt-student-mcp.mcpb"
   },
   "keywords": ["mcp", "unt", "university-of-north-texas", "canvas-lms", "class-schedule", "meal-plan"],
@@ -19,6 +20,6 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "playwright-core": "^1.66.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   }
 }
