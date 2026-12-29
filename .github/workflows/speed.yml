@@ -29,7 +29,7 @@ jobs:
           echo "BEFORE=$RUNNER_TEMP/before" >> "$GITHUB_ENV"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-      - run: node bench/run.js $BEFORE .
+      - run: node bench/run.js $BEFORE . --real
       - run: cat dist/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
@@ -47,6 +47,7 @@ jobs:
           file="pr-$PR/$HEAD.png"
           mkdir -p "$images/pr-$PR"
           cp dist/bench/comparison.png "$images/$file"
+          cp dist/bench/real.md "$images/../dist-real.md"
           cd "$images"
           git add .
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit --quiet -m "Speed of pull request $PR"
@@ -55,6 +56,10 @@ jobs:
             echo "## Speed before and after"
             echo
             echo "![Timelines and flame graphs, before and after]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/speed-images/$file?raw=true)"
+            echo
+            cat "$RUNNER_TEMP/dist-real.md"
+            echo
+            echo "The delays were measured signed out on a connection that was already open. Signed-in pages can take longer."
             echo
             echo "Identical code can differ by up to 10% here. A first call can also jump by 500 ms, because sign-in pages are checked every half second. The [full report]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) is attached to the run."
           } > "$RUNNER_TEMP/comment.md"
