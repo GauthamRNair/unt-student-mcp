@@ -24,11 +24,15 @@ async function sharedBrowser() {
 }
 
 // `onWindow` plays the student when a sign-in window opens.
-export function setup(t, { site = {}, onWindow = signInByHand, ...options } = {}) {
+export function setup(t, { site = {}, onWindow = signInByHand, onStart = () => {}, ...options } = {}) {
   const unt = fakeUnt(site);
   const windows = [];
   const session = new Session({
-    launch: sharedBrowser,
+    launch: () => {
+      onStart();
+      return sharedBrowser();
+    },
+    connect: unt.connect,
     prepare: async (context, { headless }) => {
       await unt.prepare(context);
       if (headless) return;

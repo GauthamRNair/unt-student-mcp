@@ -80,7 +80,11 @@ function recorder() {
     const starter = wrap({ launch: () => launchBrowser({ headless: true }) }, "launch", "Start browser");
     return async () => watchBrowser(await starter.launch());
   };
-  return { spans, launch };
+  const connect = (open) => async (cookies) => {
+    const http = wrap(await open(cookies), "get", "Read page or API");
+    return wrap(http, "storageState", "Copy cookies");
+  };
+  return { spans, launch, connect };
 }
 
 // Overlapping spans, such as parallel requests, count once.
@@ -137,10 +141,11 @@ export async function measure(root, { profile = false } = {}) {
   const { ms, memory } = await startup(root);
   samples.push({ name: "Server start", ms, phases: {} }, { name: "Server memory", megabytes: memory });
 
-  const { spans, launch } = recorder();
+  const { spans, launch, connect } = recorder();
   const unt = fakeUnt({ slow: NETWORK_MS, canvas: canvasData });
   const session = new Session({
     launch: launch(launchBrowser),
+    connect: connect(unt.connect),
     prepare: async (context, { headless }) => {
       await unt.prepare(context);
       if (!headless) context.on("page", (page) => signInByHand(page, "secret", { pause: 0 }).catch(() => {}));

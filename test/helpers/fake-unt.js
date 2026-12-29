@@ -1,4 +1,6 @@
+import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
+import { request } from "playwright-core";
 
 // Stand-ins for the UNT sites. Structure matches the real pages; all data is made up.
 const document = (body) => `<!doctype html><body>${body}</body>`;
@@ -117,6 +119,7 @@ const assertion = page(`
  */
 export function fakeUnt(site = {}) {
   const visited = [];
+  const direct = [];
   let justSignedIn = false;
 
   const respond = (request) => {
@@ -186,9 +189,46 @@ export function fakeUnt(site = {}) {
     return null;
   };
 
+  // Requests made without a browser go over real HTTP to this computer, so their cost is real too.
+  const server = createServer(async (incoming, answer) => {
+    if (site.slow) await sleep(site.slow);
+    const response = respond({
+      url: () => `https://${incoming.headers["x-site"]}${incoming.url}`,
+      method: () => incoming.method,
+      headers: () => incoming.headers,
+      postData: () => null,
+    });
+    if (!response) return incoming.socket.destroy();
+    direct.push(incoming.url);
+    answer.writeHead(response.status ?? 200, { "content-type": response.contentType, ...response.headers });
+    answer.end(response.body);
+  });
+
+  const connect = async (storageState) => {
+    if (!server.listening) await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    server.unref();
+    const home = `http://127.0.0.1:${server.address().port}`;
+    const cookies = storageState.cookies.map((cookie) => ({ ...cookie, domain: "127.0.0.1", secure: false }));
+    const http = await request.newContext({ storageState: { cookies, origins: [] } });
+    return {
+      get: (address, options) => {
+        const url = new URL(address);
+        return http.get(home + url.pathname + url.search, {
+          ...options,
+          headers: { ...options.headers, "x-site": url.host },
+        });
+      },
+      storageState: async () => storageState,
+      dispose: () => http.dispose(),
+    };
+  };
+
   return {
     site,
     visited,
+    // Addresses read without a browser.
+    direct,
+    connect,
     prepare: (context) =>
       context.route("**/*", async (route) => {
         if (site.slow) await sleep(site.slow);
