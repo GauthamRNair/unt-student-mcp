@@ -1,10 +1,23 @@
 import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { UntError } from "./errors.js";
 
 // Uses a browser that is already installed, so there is nothing to download.
 // Chrome has no build for Linux on ARM, so a Raspberry Pi uses its own Chromium.
 const LINUX_CHROMIUM = ["/usr/bin/chromium", "/usr/bin/chromium-browser"];
+
+const START_MS = 10_000;
+// A small computer can need longer, so the last browser to try gets more time.
+const LAST_START_MS = 20_000;
+
+// Browsers that started but stopped responding. They are tried last from then on.
+const stalled = new Set();
+const nameOf = ({ channel, executablePath }) => channel ?? executablePath;
+
+export const NO_RESPONSE =
+  "The browser started but didn't respond. Restarting the computer may fix that. " +
+  "To use a different browser, set UNT_BROWSER to its path.";
 
 function candidates() {
   const custom = process.env.UNT_BROWSER;
@@ -16,11 +29,13 @@ function candidates() {
 // Chrome can take seconds to close, and sometimes never does. MCP clients force the
 // server to quit sooner than that, which would leave Chrome running. Its profile is
 // temporary, so ending the process loses nothing.
-async function withFastClose(browser) {
+async function withFastClose(browser, name) {
   const devtools = await browser.newBrowserCDPSession();
   const { processInfo } = await devtools.send("SystemInfo.getProcessInfo");
   const { id } = processInfo.find((process) => process.type === "browser");
   return {
+    name,
+    markStalled: () => stalled.add(name),
     newContext: (options) => browser.newContext(options),
     contexts: () => browser.contexts(),
     version: () => browser.version(),
@@ -30,16 +45,35 @@ async function withFastClose(browser) {
   };
 }
 
+async function start(candidate, { headless, timeout }) {
+  const browser = await chromium.launch({ ...candidate, headless, timeout });
+  const ready = await Promise.race([withFastClose(browser, nameOf(candidate)), sleep(timeout, null, { ref: false })]);
+  if (ready) return ready;
+  browser.close().catch(() => {});
+  throw new Error(`Timeout ${timeout}ms exceeded.`);
+}
+
+/** Starts an installed browser, moving on to the next one if it is missing or doesn't respond. */
 export async function launchBrowser({ headless }) {
   if (!headless && process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     throw new UntError("Signing in to UNT needs a screen, and this computer doesn't have one available.");
   }
-  for (const candidate of candidates()) {
+  const isStalled = (candidate) => stalled.has(nameOf(candidate));
+  const order = candidates().sort((a, b) => isStalled(a) - isStalled(b));
+  let unresponsive = false;
+  for (const candidate of order) {
+    const timeout = candidate === order.at(-1) ? LAST_START_MS : START_MS;
     try {
-      return await withFastClose(await chromium.launch({ ...candidate, headless, timeout: 20_000 }));
+      return await start(candidate, { headless, timeout });
     } catch (error) {
-      if (!/is not found at|executable doesn't exist|unsupported platform|is not supported on/i.test(error.message)) throw error;
+      if (/Timeout \d+ms exceeded/.test(error.message)) {
+        unresponsive = true;
+        stalled.add(nameOf(candidate));
+      } else if (!/is not found at|executable doesn't exist|unsupported platform|is not supported on/i.test(error.message)) {
+        throw error;
+      }
     }
   }
+  if (unresponsive) throw new UntError(NO_RESPONSE);
   throw new UntError("No supported browser found. Install Chrome, Edge or Chromium, or set UNT_BROWSER to its path.");
 }

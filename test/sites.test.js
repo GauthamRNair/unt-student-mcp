@@ -76,13 +76,21 @@ test("canvas: outages and rate limits are retried, then explained, without a sig
   assert.equal(windows.length, 1);
 });
 
-test("a site that is down or unreachable is named", async (t) => {
+test("a site that is down or unreachable is named, and opens no window once signed in", async (t) => {
   const { session, unt, windows } = setup(t);
-  unt.site.down = "mealplans.unt.edu";
-  await assert.rejects(session.read(mealPlan), /UNT Meal Plans is having problems \(HTTP 503\)/);
-  unt.site.offline = "my.unt.edu";
-  await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
-  assert.equal(windows.length, 0);
+  const failures = async () => {
+    unt.site.down = "mealplans.unt.edu";
+    await assert.rejects(session.read(mealPlan), /UNT Meal Plans is having problems \(HTTP 503\)/);
+    unt.site.offline = "my.unt.edu";
+    await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
+    unt.site.down = unt.site.offline = undefined;
+  };
+  await failures();
+  await session.read(mealPlan);
+  await session.read(classSchedule);
+  const before = windows.length;
+  await failures();
+  assert.equal(windows.length, before);
 });
 
 test("changed pages are errors, not empty results or zero balances", async (t) => {
@@ -100,4 +108,10 @@ test("changed pages are errors, not empty results or zero balances", async (t) =
 test("schedule: a page that asks for a term is explained", async (t) => {
   const { session } = setup(t, { site: { schedule: "Select a term" } });
   await assert.rejects(session.read(classSchedule), /choose a term/);
+});
+
+test("a site that is too slow is named, without a cancelled-page error", async (t) => {
+  const { session, windows } = setup(t, { site: { slow: 1200 }, loadTimeout: 1000 });
+  await assert.rejects(session.read(canvas(listCourses)), /Could not reach Canvas/);
+  assert.equal(windows.length, 1);
 });

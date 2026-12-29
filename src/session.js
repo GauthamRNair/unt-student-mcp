@@ -1,13 +1,16 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { launchBrowser } from "./browser.js";
+import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 
 const POLL_MS = 500;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
+// A blank page normally opens within a second or two.
+const BLANK_PAGE_MS = 10_000;
 
-const UNREACHABLE = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
+const UNREACHABLE = /ERR_(ABORTED|INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
+const FAILED_FAST = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|EMPTY_RESPONSE|SOCKET)/;
 const PAGE_REPLACED = /context was destroyed|another navigation|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
@@ -19,15 +22,17 @@ const close = (target) =>
 /**
  * Reads pages from UNT sites with the student's own browser session.
  *
- * Each read is first tried in a hidden browser. If the site asks for a login, a
- * visible window opens and the student signs in there. Cookies are held in
- * memory only, so quitting the MCP client ends the session.
+ * The first read of each site opens a visible window where the student signs in.
+ * Later reads use a hidden browser, and a window opens again only if the site asks
+ * for a login. Cookies are held in memory only, so quitting the MCP client ends
+ * the session.
  *
  * A source is { name, url, createReader }. createReader returns a function that
  * is called with the page until it returns a value.
  */
 export class Session {
   #cookies;
+  #signedIn = new Set();
   #signIn = null;
   #loop = null;
   #queue = Promise.resolve();
@@ -44,6 +49,8 @@ export class Session {
       grace: 20_000,
       // Many MCP clients give up on a tool call after 60 seconds.
       replyWithin: 50_000,
+      blankPageTimeout: BLANK_PAGE_MS,
+      loadTimeout: 30_000,
       ...options,
     };
   }
@@ -84,6 +91,7 @@ export class Session {
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
     this.#cookies = undefined;
+    this.#signedIn.clear();
     this.#loop = null;
   }
 
@@ -100,6 +108,11 @@ export class Session {
   #tryHidden(source) {
     const run = this.#queue.then(async () => {
       if (this.#signIn) return null;
+      // There is no session to find yet, and looking for one can take a long time.
+      if (!this.#signedIn.has(source.name)) {
+        this.#startSignIn(source);
+        return null;
+      }
       try {
         return { result: await this.#visit(source, { headless: true }) };
       } catch (error) {
@@ -123,12 +136,10 @@ export class Session {
   }
 
   async #visit(source, { headless }) {
-    const { launch, prepare, readTimeout, signInTimeout, grace } = this.#options;
+    const { readTimeout, signInTimeout, grace } = this.#options;
     const timeout = headless ? readTimeout : signInTimeout;
-    const browser = await launch({ headless });
-    this.#browsers.add(browser);
+    const { browser, context, page } = await this.#openBrowser({ headless });
 
-    let page;
     let expired = false;
     // Closing the browser is the only way to stop a page that has frozen.
     const limit = setTimeout(() => {
@@ -137,19 +148,14 @@ export class Session {
     }, timeout + grace);
 
     try {
-      const context = await browser.newContext({
-        storageState: this.#cookies,
-        viewport: headless ? undefined : null,
-      });
-      await prepare(context, { headless });
-      page = await context.newPage();
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
+      this.#signedIn.add(source.name);
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
       if (expired) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
-      if (!headless && page?.isClosed()) {
+      if (!headless && page.isClosed()) {
         throw new UntError("The sign-in window was closed before sign-in finished.");
       }
       if (UNREACHABLE.test(error.message)) {
@@ -161,6 +167,39 @@ export class Session {
       await close(browser);
       this.#browsers.delete(browser);
     }
+  }
+
+  // A browser can start and then never open a page. That one is given up on, and
+  // the second try gets a different browser if there is one.
+  async #openBrowser({ headless }) {
+    const { launch, prepare, blankPageTimeout } = this.#options;
+    for (let tries = 0; tries < 2; tries++) {
+      const browser = await launch({ headless });
+      this.#browsers.add(browser);
+      const open = async () => {
+        const context = await browser.newContext({
+          storageState: this.#cookies,
+          viewport: headless ? undefined : null,
+        });
+        await prepare(context, { headless });
+        return { browser, context, page: await context.newPage() };
+      };
+      let opened;
+      try {
+        opened = await Promise.race([open(), sleep(blankPageTimeout, null, { ref: false })]);
+      } catch (error) {
+        if (error instanceof UntError) throw error;
+        throw new UntError(`The browser closed before it could open a page: ${withoutPrivateData(error.message)}`);
+      } finally {
+        if (!opened) {
+          await close(browser);
+          this.#browsers.delete(browser);
+        }
+      }
+      if (opened) return opened;
+      browser.markStalled?.();
+    }
+    throw new UntError(NO_RESPONSE);
   }
 
   async #poll(page, source, { headless, deadline }) {
@@ -213,6 +252,7 @@ export class Session {
       await page.waitForTimeout(POLL_MS);
     }
 
+    if (headless && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);
     throw new UntError(
       headless
         ? `${source.name} opened, but the expected information wasn't there. The site may be down or may have changed.`
@@ -221,9 +261,11 @@ export class Session {
   }
 
   async #open(page, source) {
-    const open = () => page.goto(source.url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    const timeout = this.#options.loadTimeout;
+    const open = () => page.goto(source.url, { waitUntil: "domcontentloaded", timeout });
+    // After a timeout the page is still loading, and opening it again would cancel both.
     const response = await open().catch((error) => {
-      if (page.isClosed() || !UNREACHABLE.test(error.message)) throw error;
+      if (page.isClosed() || !FAILED_FAST.test(error.message)) throw error;
       return open();
     });
     if (response?.status() >= 500) {

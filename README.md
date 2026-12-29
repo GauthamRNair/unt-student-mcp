@@ -109,6 +109,8 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to a
 
 **No supported browser is found.** Set the environment variable `UNT_BROWSER` to the full path of Chrome, Edge or Chromium.
 
+**The browser doesn't respond.** If Chrome starts but hangs, the server switches to Edge. If neither responds, restart the computer.
+
 **The server runs on a computer without a screen.** That isn't supported yet, because you need to see the sign-in window.
 
 **myUNT doesn't load.** It is often down for maintenance in the evening and at weekends. Try again later.

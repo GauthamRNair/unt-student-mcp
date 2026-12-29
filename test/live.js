@@ -2,6 +2,7 @@
 //   node test/live.js            checks every site
 //   node test/live.js canvas     checks one: canvas, myunt or mealplan
 // Prints counts only. Each site gets one sign-in window, so a failure never repeats a sign-in.
+import { launchBrowser } from "../src/browser.js";
 import { canvas, listCourses } from "../src/canvas.js";
 import { UntError } from "../src/errors.js";
 import { mealPlan } from "../src/meal-plan.js";
@@ -22,14 +23,33 @@ if (unknown.length) {
   process.exit(1);
 }
 
+const REMIND_MS = 10_000;
 let pages = [];
 let windows = 0;
+let step;
+const begin = (name, message) => {
+  step = { name, message, since: Date.now() };
+  console.log(`${name}: ${message}`);
+};
+const reminder = setInterval(() => {
+  if (step) console.log(`${step.name}: still waiting (${Math.round((Date.now() - step.since) / 1000)} s so far)`);
+}, REMIND_MS);
+
 const session = new Session({
   replyWithin: 6 * 60_000,
+  launch: async (options) => {
+    const browser = await launchBrowser(options);
+    pages.push(`${options.headless ? "Hidden browser" : "Sign-in window"} (${browser.name})`);
+    return browser;
+  },
   prepare: async (context, { headless }) => {
-    if (!headless && ++windows > 1) throw new UntError("The session was not kept, so the site wanted a second sign-in.");
-    pages.push(headless ? "Hidden browser" : "Sign-in window");
     recordPages(context, pages);
+    if (headless) return;
+    if (windows) throw new UntError("The session was not kept, so the site wanted a second sign-in.");
+    context.on("page", () => {
+      windows += 1;
+      begin(step.name, "a sign-in window is open (check the taskbar if you can't see it). The login page can take half a minute. Waiting for you to sign in");
+    });
   },
 });
 
@@ -39,8 +59,9 @@ for (const key of wanted.length ? wanted : Object.keys(checks)) {
   pages = [];
   windows = 0;
   try {
-    console.log(`${name}: opening. Sign in if a window appears.`);
-    console.log(`${name}: ${summarize(await session.read(source))}`);
+    begin(name, "opening a sign-in window");
+    const summary = summarize(await session.read(source));
+    begin(name, `${summary}. Checking that the session is kept`);
     await session.read(source);
     console.log(`${name}: session reused`);
   } catch (error) {
@@ -49,6 +70,8 @@ for (const key of wanted.length ? wanted : Object.keys(checks)) {
     console.error(`Pages visited (no private data):\n  ${pages.join("\n  ")}`);
   }
 }
+clearInterval(reminder);
 await session.signOut();
 console.log(failed.length ? `Failed: ${failed.join(", ")}` : "All checks passed");
-if (failed.length) process.exitCode = 1;
+// Browser helper processes can keep this one waiting after the browser has closed.
+process.exit(failed.length ? 1 : 0);

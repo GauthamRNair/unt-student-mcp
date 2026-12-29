@@ -147,6 +147,7 @@ test("two Canvas requests while signed out share one sign-in", async (t) => {
 
 test("a frozen page is given up on and doesn't block later calls", async (t) => {
   const { session } = setup(t, { readTimeout: 1000, grace: 1000 });
+  await session.read(mealPlan);
   const frozen = {
     ...mealPlan,
     createReader: () => (page) => page.evaluate(() => new Promise(() => {})),
@@ -154,4 +155,20 @@ test("a frozen page is given up on and doesn't block later calls", async (t) => 
   };
   await assert.rejects(session.read(frozen), /too long to respond/);
   await assert.rejects(session.read({ ...frozen, createReader: () => async () => null }), /expected information/);
+});
+
+test("the first read opens a window without trying a hidden browser first", async (t) => {
+  const { session, unt, windows } = setup(t);
+  await session.read(mealPlan);
+  assert.equal(windows.length, 1);
+  assert.equal(unt.visited.filter((path) => path === "mealplans.unt.edu/login.php").length, 2);
+});
+
+test("canvas: a hidden read stuck on a slow login page opens a window", async (t) => {
+  const { session, unt, windows } = setup(t, { readTimeout: 3000 });
+  await session.read(canvas(listCourses));
+  unt.site.expired = true;
+  unt.site.slowLogin = 6000;
+  assert.equal((await session.read(canvas(listCourses))).result.length, 3);
+  assert.equal(windows.length, 2);
 });

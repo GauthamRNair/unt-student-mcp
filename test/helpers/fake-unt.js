@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 // Stand-ins for the UNT sites. Structure matches the real pages; all data is made up.
 const document = (body) => `<!doctype html><body>${body}</body>`;
 const page = (body) => ({ contentType: "text/html", body: document(body) });
@@ -105,6 +107,8 @@ const assertion = page(`
  *   expired    every session has ended until the next sign-in
  *   down       host that answers 503
  *   offline    host that can't be reached
+ *   slow       milliseconds before each page answers
+ *   slowLogin  milliseconds Canvas's login service takes to move on, once
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
  *   canvas     Canvas API responses by path, or functions that return them
@@ -149,7 +153,11 @@ export function fakeUnt(site = {}) {
       return site.schedule === undefined ? classes : shell("student", site.schedule);
     }
     // Canvas's login goes through two other hosts and then back through Canvas.
-    if (url.href === CANVAS_LOGIN) return redirect(CANVAS_SSO);
+    if (url.href === CANVAS_LOGIN) {
+      const wait = site.slowLogin ?? 0;
+      site.slowLogin = 0;
+      return page(`<script>setTimeout(() => location.replace("${CANVAS_SSO}"), ${wait})</script>`);
+    }
     if (url.href === CANVAS_SSO) return redirect(`${CANVAS}/SAML2/Login`);
     if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(microsoftForm);
     if (url.origin === CANVAS) {
@@ -173,6 +181,7 @@ export function fakeUnt(site = {}) {
     visited,
     prepare: (context) =>
       context.route("**/*", async (route) => {
+        if (site.slow) await sleep(site.slow);
         const response = respond(route.request());
         await (response ? route.fulfill(response) : route.abort("connectionrefused"));
       }),
