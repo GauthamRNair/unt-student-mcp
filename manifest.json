@@ -61,6 +61,14 @@
       "description": "Read any Canvas REST API path"
     },
     {
+      "name": "get_whats_due",
+      "description": "Work due soon in every course, with your corrections"
+    },
+    {
+      "name": "correct_whats_due",
+      "description": "Save a correction when Canvas is wrong. Canvas itself doesn't change"
+    },
+    {
       "name": "sign_out",
       "description": "Forget the current UNT session"
     }

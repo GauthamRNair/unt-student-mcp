@@ -32,7 +32,7 @@ test("starts over stdio and matches the extension manifest", async (t) => {
   const manifest = json("manifest.json");
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name), manifest.tools.map((tool) => tool.name));
-  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || tool.name === "sign_out"));
+  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || ["sign_out", "correct_whats_due"].includes(tool.name)));
   assert.equal(client.getServerVersion().version, manifest.version);
   assert.equal(manifest.version, json("package.json").version);
 });
