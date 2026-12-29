@@ -10,9 +10,6 @@ An MCP server that lets your AI assistant look up your University of North Texas
 
 This is an unofficial student project. It is not affiliated with or endorsed by UNT or Instructure.
 
-> [!NOTE]
-> This version has been tested against stand-in pages, not yet against the live UNT sites.
-
 > [!IMPORTANT]
 > Instructure's [API policy](https://www.instructure.com/policies/canvas-api-policy) prohibits connecting to Canvas through MCP servers it has not approved, and it has not approved this one. Using the Canvas tools could cost you access to Canvas. You can [turn them off](#turning-off-canvas) and keep the rest.
 
