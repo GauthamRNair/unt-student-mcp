@@ -1,0 +1,32 @@
+name: Rust comparison
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [bench/rust/**]
+
+permissions: {}
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: cargo build --release --locked --manifest-path bench/rust/Cargo.toml
+      - run: node bench/rust/compare.js
+      - run: cat dist/rust-comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the results
+        if: github.event_name == 'pull_request'
+        run: gh pr comment "$PR" --edit-last --create-if-none --body-file dist/rust-comparison.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
