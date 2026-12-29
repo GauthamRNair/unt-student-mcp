@@ -72,7 +72,8 @@ You will be asked again after you quit the app or when UNT ends the session.
 
 | Tool | What it returns |
 | --- | --- |
-| `get_meal_plan` | Balances and recent transactions from mealplans.unt.edu |
+| `get_meal_plan` | Balances and the last few transactions from mealplans.unt.edu |
+| `get_meal_plan_history` | Every meal plan transaction in a period, with the balance after each. The last 6 months by default |
 | `get_class_schedule` | Registered classes from myUNT: sections, days, times, rooms and units |
 | `list_courses` | Canvas courses with current and final scores, for one term or all of them |
 | `get_assignments` | Assignments in one course: due dates, scores, status and grading category |
@@ -132,7 +133,7 @@ npm install
 npm test
 ```
 
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `due`, `changes`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Pull requests that touch the server get the same test, with before and after images posted as a comment.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `due`, `changes`, `myunt`, `mealplan` or `history`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Pull requests that touch the server get the same test, with before and after images posted as a comment.
 
 Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
 

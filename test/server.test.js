@@ -71,7 +71,7 @@ test("failures come back as tool errors", async (t) => {
 test("Canvas tools can be turned off", async (t) => {
   const client = await withSession(t, {}, { canvas: false });
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["get_meal_plan", "get_class_schedule", "sign_out"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["get_meal_plan", "get_meal_plan_history", "get_class_schedule", "sign_out"]);
 });
 
 test("unknown units leave the total out instead of undercounting", async (t) => {

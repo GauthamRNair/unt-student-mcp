@@ -34,6 +34,7 @@ const canvasData = {
 const FIRST = { get_meal_plan: "Meal plan", get_class_schedule: "myUNT", list_courses: "Canvas" };
 const TOOLS = [
   ["get_meal_plan"],
+  ["get_meal_plan_history", { start: "2030-01-01", end: "2030-06-30" }],
   ["get_class_schedule"],
   ["list_courses", { term: "all" }],
   ["get_assignments", { course_id: 10 }],
@@ -157,6 +158,8 @@ export async function measure(root, { profile = false } = {}) {
   await createServer(session).connect(theirs);
   await client.connect(ours);
 
+  // An older version may not have every tool.
+  const available = new Set((await client.listTools()).tools.map((tool) => tool.name));
   try {
     for (const tool of TOOLS.filter(([name]) => FIRST[name])) {
       samples.push({ name: `${FIRST[tool[0]]}: first call`, ...(await timeCall(client, spans, tool)) });
@@ -170,11 +173,12 @@ export async function measure(root, { profile = false } = {}) {
     }
     for (let n = 0; n < REPEATS; n++) {
       for (const [name, args] of TOOLS) {
+        if (!available.has(name)) continue;
         const live = await timeCall(client, spans, [name, { ...args, fresh: true }]);
         const recent = await timeCall(client, spans, [name, args]);
         samples.push({ name, ...live }, { name: `${name}, asked again`, ...recent });
       }
-      const together = TOOLS.slice(3).map(([name, args]) => [name, { ...args, fresh: true }]);
+      const together = TOOLS.slice(-5).map(([name, args]) => [name, { ...args, fresh: true }]);
       samples.push({ name: "Five Canvas calls at once", ...(await timeCall(client, spans, ...together)) });
     }
     const cpu = inspector && (await inspector.post("Profiler.stop")).profile;
