@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 export function stopWithClient(session) {
   const stop = async () => {
     // Clients force the server to quit about two seconds after closing its input.
-    await Promise.race([session.signOut(), sleep(1000)]);
+    await Promise.race([session.close(), sleep(1000)]);
     process.exit(0);
   };
   process.once("SIGINT", stop);

@@ -2,6 +2,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { launchBrowser } from "./browser.js";
 import { createServer, version } from "./server.js";
+import { SavedSignIn } from "./saved-sign-in.js";
 import { Session } from "./session.js";
 import { stopWithClient } from "./shutdown.js";
 
@@ -36,7 +37,9 @@ if (flag === "--help") {
   console.error(`Unknown option: ${flag}\n\n${HELP}`);
   process.exitCode = 1;
 } else {
-  const session = new Session();
+  // Only Windows has a way to encrypt the file that needs no extra software.
+  const keep = process.env.UNT_KEEP_CANVAS_SIGN_IN === "true" && process.platform === "win32";
+  const session = new Session({ saved: keep ? new SavedSignIn("unt.instructure.com") : null });
   stopWithClient(session);
   const canvas = process.env.UNT_CANVAS !== "false";
   await createServer(session, { canvas }).connect(new StdioServerTransport());
