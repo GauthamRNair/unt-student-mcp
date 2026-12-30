@@ -13,10 +13,10 @@ import { setup } from "./helpers/setup.js";
 const HISTORY = mealPlanHistory({ start: "2030-01-01", end: "2030-03-31" });
 
 // Counts the browsers that were started.
-async function withLogin(t, { password = "secret-login", ...options } = {}) {
+async function withLogin(t, { password = "secret-login", loading = async () => {}, ...options } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "unt-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const vault = { ask: async () => true, read: async () => ({ user: "student", password }) };
+  const vault = { ask: async () => true, read: async () => (await loading(), { user: "student", password }) };
   const open = () => new SavedLogin({ vault, store: new Store("saved-login.json", folder) });
   await open().save();
   let browsers = 0;
@@ -105,11 +105,18 @@ test("the site never being ready is left to the hidden browser, which doesn't ne
 });
 
 test("signing out before the login is sent keeps it from being sent", async (t) => {
-  const { session, unt } = await withLogin(t);
-  const answer = assert.rejects(session.read(mealPlan), /stopped|sign_in/);
-  await new Promise((resolve) => setImmediate(resolve));
-  await session.signOut();
-  await answer;
+  let opened, signedOut;
+  const { session, unt } = await withLogin(t, {
+    // Signs out while Windows is still being asked for the login.
+    loading: async () => {
+      signedOut ??= opened?.signOut();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    },
+  });
+  opened = session;
+  await assert.rejects(session.read(mealPlan), /stopped/);
+  assert.ok(signedOut);
+  await signedOut;
   assert.deepEqual(unt.logins, []);
 });
 
