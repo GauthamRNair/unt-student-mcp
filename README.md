@@ -80,7 +80,15 @@ unt-student-mcp --save-login
 
 Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only filled in on `sso.unt.edu` and `my.unt.edu`, in a minimized browser window. If Duo asks for something, the window appears and waits for you.
 
-UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes it.
+UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes every saved login.
+
+Canvas signs in at Microsoft instead, so it has a saved login of its own, with your UNT email address:
+
+```
+unt-student-mcp --save-canvas-login
+```
+
+It follows the same rules, and is only filled in on `login.microsoftonline.com`. The server uses it once Canvas has ended the session, so together with **Stay signed in to Canvas** that is rare. If Microsoft asks whether to stay signed in, the server answers yes, which lasts until the app quits.
 
 On macOS and Linux you always sign in yourself.
 
