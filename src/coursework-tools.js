@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canvas } from "./canvas.js";
+import { activity, findChanges, MAX_DAYS } from "./changes.js";
 import { correct, termWork, whatsDue } from "./coursework.js";
 import { centralToUtc, toCentral } from "./dates.js";
 import { UntError } from "./errors.js";
@@ -14,7 +15,12 @@ const NEEDS = {
   undo: [],
 };
 
-export function registerCourseworkTools(server, recent, signInNote, { corrections = new Store("corrections.json") } = {}) {
+export function registerCourseworkTools(
+  server,
+  recent,
+  signInNote,
+  { corrections = new Store("corrections.json"), lastCheck = new Store("last-check.json") } = {}
+) {
   const readWork = (options) => recent.read("term work", canvas(termWork), options);
 
   server.registerTool(
@@ -36,6 +42,35 @@ export function registerCourseworkTools(server, recent, signInNote, { correction
       replyWithRecent(
         () => readWork({ fresh }),
         async ({ result }) => whatsDue(result, await corrections.load(), { days })
+      )
+  );
+
+  server.registerTool(
+    "get_changes",
+    {
+      title: "Get what changed",
+      description:
+        "What is new in this term's Canvas courses since the last time this was asked: grades, assignments, moved due dates and announcements. " +
+        "Asking moves that point forward, so set `days` to see earlier changes again. `since` in the answer says how far back it looked. " +
+        `Times are in US Central. ${signInNote}`,
+      inputSchema: {
+        days: z.number().int().min(1).max(MAX_DAYS).optional().describe("Look back this many days instead of to the last check"),
+        fresh,
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ days, fresh }) =>
+      replyWithRecent(
+        () => recent.read("changes", canvas(activity), { fresh }),
+        async ({ result }) => {
+          let changes;
+          await lastCheck.update((saved) => {
+            const found = findChanges(result, saved, { days });
+            changes = found.changes;
+            return found.save;
+          });
+          return changes;
+        }
       )
   );
 

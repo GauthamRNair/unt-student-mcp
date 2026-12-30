@@ -80,6 +80,7 @@ You will be asked again after you quit the app or when UNT ends the session.
 | `get_todo` | Your Canvas to-do list |
 | `get_announcements` | Recent announcements in the courses you name |
 | `get_whats_due` | Unfinished work due soon in every course this term, with your corrections |
+| `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
 | `correct_whats_due` | Your saved corrections for one course. Canvas itself doesn't change |
 | `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
 | `sign_out` | Nothing. Forgets the current session |
@@ -103,7 +104,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 ## Privacy
 
 - You type your password into UNT's page. The server doesn't read it or save it.
-- Session cookies and recent answers are kept in memory and are gone when the app quits. The only file the server saves is `.unt-student-mcp/corrections.json` in your home folder, and only once you make a correction. Set `UNT_DATA_DIR` to keep it somewhere else.
+- Session cookies and recent answers are kept in memory and are gone when the app quits. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
 UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.
@@ -131,7 +132,7 @@ npm install
 npm test
 ```
 
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `due`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Pull requests that touch the server get the same test, with before and after images posted as a comment.
+`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `due`, `changes`, `myunt` or `mealplan`. If a site fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. Pull requests that touch the server get the same test, with before and after images posted as a comment.
 
 Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
 
