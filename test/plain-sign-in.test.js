@@ -136,6 +136,24 @@ test("a lost connection before the login is sent doesn't rule out trying without
   assert.equal(found.browsers(), 1);
 });
 
+test("signing out while the login is being sent says so, and doesn't blame the login", async (t) => {
+  const { connect } = (await withLogin(t)).unt;
+  let signedOut;
+  const found = await withLogin(t, {
+    connect: async (state) => {
+      const http = await connect(state);
+      const post = async (address, options) => {
+        if (options.form.j_password) signedOut ??= found.session.signOut();
+        return http.post(address, options);
+      };
+      return { ...http, post };
+    },
+  });
+  await assert.rejects(found.session.read(mealPlan), /The sign-in was stopped/);
+  await signedOut;
+  assert.equal(found.browsers(), 0);
+});
+
 test("signing out during a sign-in stops it", async (t) => {
   const { session, unt, browsers } = await withLogin(t, { site: { preparing: 1000 } });
   const answer = assert.rejects(session.read(mealPlan), /stopped/);
