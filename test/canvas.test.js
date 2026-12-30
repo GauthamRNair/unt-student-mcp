@@ -82,14 +82,15 @@ test("GraphQL is used only while it says the same as the usual answer", async ()
   const node = (a) => ({
     _id: String(a.id), name: a.name, dueAt: a.due_at && "2030-02-01T23:59:00-06:00", createdAt: a.created_at ?? null, pointsPossible: a.points_possible, htmlUrl: a.html_url, omitFromFinalGrade: false,
     assignmentGroup: { _id: "7", name: "Writing", groupWeight: 40 },
-    submissionsConnection: { nodes: [{ score: a.submission.score, state: a.submission.workflow_state, late: false, missing: false, excused: false, submittedAt: null, gradedAt: a.submission.graded_at ?? null, postedAt: null }] },
   });
-  const read = async (change = {}) => {
+  const own = lists[0].assignments.map(({ id, submission: s }) => ({ assignmentId: String(id), score: s.score, state: s.workflow_state, late: false, missing: false, excused: false, submittedAt: null, gradedAt: s.graded_at ?? null, postedAt: null }));
+  const whole = { hasNextPage: false };
+  const read = async (change = {}, submissions = own) => {
     const asked = [];
     const api = {
       compared: new Map(),
       getList: async (path) => (asked.push("list"), structuredClone(lists)),
-      query: async () => (asked.push("query"), { course: { assignmentsConnection: { pageInfo: { hasNextPage: false }, nodes: lists[0].assignments.map(node), ...change } } }),
+      query: async () => (asked.push("query"), { course: { assignmentsConnection: { pageInfo: whole, nodes: lists[0].assignments.map(node), ...change }, submissionsConnection: { pageInfo: whole, nodes: submissions } } }),
     };
     const first = await courseWork(api, 10);
     const second = await courseWork(api, 10);
@@ -104,10 +105,10 @@ test("GraphQL is used only while it says the same as the usual answer", async ()
   usual.api.query = async () => null;
   assert.equal((await courseWork(usual.api, 10)).assignments.length, 2);
 
-  const other = structuredClone(lists[0].assignments).map(node);
-  other[0].submissionsConnection.nodes[0].score = 8;
-  assert.equal((await read({ nodes: other })).asked, "list query list");
-  assert.equal((await read({ nodes: [other[1]] })).asked, "list query list");
+  assert.equal((await read({}, [{ ...own[0], score: 8 }, own[1]])).asked, "list query list");
+  // Canvas does this for some past courses.
+  assert.equal((await read({}, [])).asked, "list query list");
+  assert.equal((await read({ nodes: [node(lists[0].assignments[1])] })).asked, "list query list");
   assert.equal((await read({ pageInfo: { hasNextPage: true } })).asked, "list query list");
 });
 

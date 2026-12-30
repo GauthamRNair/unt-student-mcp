@@ -19,27 +19,31 @@ async function readLists(api, course) {
   return { groups, assignments: [...assignments].sort(byDueDate) };
 }
 
-// GraphQL returns only the fields that are asked for, which takes Canvas a third of the time.
-const QUERY = (id) => `query { course(id: "${id}") { assignmentsConnection(first: 100) {
-  pageInfo { hasNextPage }
-  nodes {
-    _id name dueAt createdAt pointsPossible htmlUrl omitFromFinalGrade
-    assignmentGroup { _id name groupWeight }
-    submissionsConnection(first: 1) { nodes { score state late missing excused submittedAt gradedAt postedAt } }
+// GraphQL returns only the fields that are asked for, so Canvas has much less to prepare. Canvas
+// leaves out the submissions of some past courses, and those keep using the lists.
+const QUERY = (id) => `query { course(id: "${id}") {
+  assignmentsConnection(first: 100) {
+    pageInfo { hasNextPage }
+    nodes { _id name dueAt createdAt pointsPossible htmlUrl omitFromFinalGrade assignmentGroup { _id name groupWeight } }
   }
-} } }`;
+  submissionsConnection(first: 100, filter: { states: [unsubmitted, submitted, pending_review, graded] }) {
+    pageInfo { hasNextPage }
+    nodes { assignmentId score state late missing excused submittedAt gradedAt postedAt }
+  }
+} }`;
 
 const time = (date) => (date ? new Date(date).toISOString().replace(".000Z", "Z") : null);
 
 /** The same as readLists, or null if GraphQL doesn't return every assignment. */
 async function readQuery(api, courseId) {
-  const list = (await api.query(QUERY(courseId)))?.course?.assignmentsConnection;
-  if (!list || list.pageInfo?.hasNextPage !== false || !Array.isArray(list.nodes)) return null;
+  const { assignmentsConnection: list, submissionsConnection: own } = (await api.query(QUERY(courseId)))?.course ?? {};
+  if ([list, own].some((found) => found?.pageInfo?.hasNextPage !== false || !Array.isArray(found.nodes))) return null;
   try {
+    const submissions = new Map(own.nodes.map((submission) => [submission.assignmentId, submission]));
     const groups = new Map();
-    const assignments = list.nodes.map(({ assignmentGroup: group, submissionsConnection, ...a }) => {
+    const assignments = list.nodes.map(({ assignmentGroup: group, ...a }) => {
       if (group) groups.set(group._id, { id: Number(group._id), name: group.name, group_weight: group.groupWeight });
-      const [s] = submissionsConnection.nodes;
+      const s = submissions.get(a._id);
       return {
         id: Number(a._id),
         name: a.name,
