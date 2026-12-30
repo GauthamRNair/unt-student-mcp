@@ -18,8 +18,12 @@ export const { version } = JSON.parse(readFileSync(new URL("../package.json", im
 const HISTORY_MONTHS = 6;
 const SIGN_IN_NOTE = "Never opens a window. If a sign-in is needed, the answer says what to do.";
 
-export function createServer(session, { canvas = true, stores } = {}) {
+export function createServer(session, { canvas = true, stores, updates } = {}) {
   const server = new McpServer({ name: "unt-student-mcp", version });
+  if (updates) {
+    const register = server.registerTool.bind(server);
+    server.registerTool = (name, config, tool) => register(name, config, updates.wrap(tool));
+  }
   const recent = new RecentAnswers(session);
 
   server.registerTool(

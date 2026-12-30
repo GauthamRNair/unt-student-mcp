@@ -24,7 +24,9 @@
       ],
       "env": {
         "UNT_CANVAS": "${user_config.canvas}",
-        "UNT_KEEP_CANVAS_SIGN_IN": "${user_config.keep_canvas_sign_in}"
+        "UNT_KEEP_CANVAS_SIGN_IN": "${user_config.keep_canvas_sign_in}",
+        "UNT_UPDATE_CHECK": "${user_config.update_check}",
+        "UNT_EXTENSION": "true"
       }
     }
   },
@@ -99,6 +101,13 @@
       "title": "Stay signed in to Canvas (Windows)",
       "description": "Saves the Canvas session on this computer, encrypted for your Windows account, so quitting the app doesn't end it. Canvas still decides how long it lasts. Your password isn't part of it.",
       "default": false,
+      "required": false
+    },
+    "update_check": {
+      "type": "boolean",
+      "title": "Update notices",
+      "description": "Asks GitHub if there is a new version, once a day and after a restart, and tells you in the chat. Nothing is installed by itself.",
+      "default": true,
       "required": false
     }
   },
