@@ -136,7 +136,7 @@ const assertion = page(`
  *   expired    every session has ended until the next sign-in
  *   down       host that answers 503
  *   offline    host that can't be reached
- *   slow       milliseconds before each page answers
+ *   slow       milliseconds before each page answers, or a function that gives them for a host
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
@@ -148,6 +148,11 @@ export function fakeUnt(site = {}) {
   const visited = [];
   const direct = [];
   let justSignedIn = false;
+
+  const delay = async (host) => {
+    const wait = typeof site.slow === "function" ? site.slow(host) : site.slow;
+    if (wait) await sleep(wait);
+  };
 
   const respond = (request) => {
     const url = new URL(request.url());
@@ -228,7 +233,7 @@ export function fakeUnt(site = {}) {
 
   // Requests made without a browser go over real HTTP to this computer, so their cost is real too.
   const server = createServer(async (incoming, answer) => {
-    if (site.slow) await sleep(site.slow);
+    await delay(incoming.headers["x-site"]);
     const response = respond({
       url: () => `https://${incoming.headers["x-site"]}${incoming.url}`,
       method: () => incoming.method,
@@ -268,7 +273,7 @@ export function fakeUnt(site = {}) {
     connect,
     prepare: (context) =>
       context.route("**/*", async (route) => {
-        if (site.slow) await sleep(site.slow);
+        await delay(new URL(route.request().url()).host);
         const response = respond(route.request());
         await (response ? route.fulfill(response) : route.abort("connectionrefused"));
       }),

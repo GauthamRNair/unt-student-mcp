@@ -9,8 +9,16 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { fakeUnt, json, signInByHand } from "../test/helpers/fake-unt.js";
 
-// Every page and API answer takes this long, so that extra requests show up in the results.
-export const NETWORK_MS = 100;
+// How long each answer takes. "even" makes extra requests easy to see, and stays the same so results can be compared.
+// The others are what the real sites took on 2026-12-29, signed out and on a connection that was already open:
+// "us" from a machine in Virginia, "far" from a laptop whose traffic went through India.
+const slowness = (canvas, mealPlan, myUnt) => (host) =>
+  host === "unt.instructure.com" ? canvas : host === "mealplans.unt.edu" ? mealPlan : host === "my.unt.edu" ? myUnt : 100;
+export const NETWORKS = {
+  even: { about: "100 ms for every answer", slow: 100 },
+  us: { about: "delays measured from the US: Canvas 34 ms, meal plan 120 ms, myUNT 90 ms", slow: slowness(34, 120, 90) },
+  far: { about: "delays measured from the laptop: Canvas 305 ms, meal plan 885 ms, myUNT 740 ms", slow: slowness(305, 885, 740) },
+};
 const REPEATS = 2;
 
 const many = (count, make) => Array.from({ length: count }, (_, i) => make(i + 1));
@@ -136,7 +144,7 @@ async function startup(root) {
 }
 
 /** One full run: start the server, sign in to each site, then repeat every tool. */
-export async function measure(root, { profile = false } = {}) {
+export async function measure(root, { profile = false, network = "even" } = {}) {
   const load = (file) => import(pathToFileURL(resolve(root, "src", file)));
   const [{ Session }, { launchBrowser }, { createServer }] = await Promise.all(["session.js", "browser.js", "server.js"].map(load));
   const samples = [];
@@ -144,7 +152,7 @@ export async function measure(root, { profile = false } = {}) {
   samples.push({ name: "Server start", ms, phases: {} }, { name: "Server memory", megabytes: memory });
 
   const { spans, launch, connect } = recorder();
-  const unt = fakeUnt({ slow: NETWORK_MS, canvas: canvasData });
+  const unt = fakeUnt({ slow: NETWORKS[network].slow, canvas: canvasData });
   const session = new Session({
     launch: launch(launchBrowser),
     connect: connect(unt.connect),
