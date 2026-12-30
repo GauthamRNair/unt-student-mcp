@@ -3,11 +3,9 @@ import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 import { mealPlan, readAccounts } from "./meal-plan.js";
-import { accountsIn, cents, countNew, planAddress, readCsv, recall, remember } from "./meal-plan-csv.js";
+import { accountsIn, cents, countNew, planAddress, readCsv, recall, remember, USUAL_ACCOUNT } from "./meal-plan-csv.js";
 
 const REQUEST_MS = 15_000;
-// The Flex account's number on the site, for when no page mentions one.
-const USUAL_ACCOUNT = "4";
 // More than any student has. Keeps a page full of numbers from turning into many requests.
 const MAX_ACCOUNTS = 6;
 

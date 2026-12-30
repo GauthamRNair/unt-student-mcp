@@ -190,7 +190,7 @@ test("meal plan: with one account, later reads use the statement's CSV", async (
   const showFront = () => {
     const latest = rows().slice(0, 5);
     unt.site.mealPlan = `<h3 class="table-heading">Flex</h3><table>${row("", "Current Balance", `$${latest[0][3]}`)}
-      ${latest.map(([when, what, amount]) => row(when.replace(/Jan (\d+), (\d+)/, "1/$1/$2"), what, amount)).join("")}</table><a href="statementnew.php?acct=4">Statements</a>`;
+      ${latest.map(([when, what, amount]) => row(when.replace(/Jan (\d+), (\d+)/, "1/$1/$2"), what, amount)).join("")}</table>`;
   };
   unt.site.statement = (dates) => statement({ ...dates, closing: "0", rows: rows() });
   showFront();

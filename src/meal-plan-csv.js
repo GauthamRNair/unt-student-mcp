@@ -8,6 +8,8 @@ import { parseHtml } from "./html.js";
 
 const CHECKED_MS = 60 * 60_000;
 const MAX_CHECKED = 20;
+/** The Flex account's number on the site, for when no page mentions one. */
+export const USUAL_ACCOUNT = "4";
 
 export const cents = (amount) => Math.round(amount * 100);
 
@@ -92,6 +94,8 @@ const SHOWN = 5;
 export function rememberFront(memory, html, accounts) {
   memory.get("checked statements")?.delete(FRONT);
   const ids = accountsIn(html);
+  // The real front page mentions none. A wrong guess can't match five purchases and the balance.
+  if (!ids.length) ids.push(USUAL_ACCOUNT);
   const [account] = accounts;
   if (accounts.length !== 1 || ids.length !== 1 || typeof account.balance !== "number" || account.transactions.length < SHOWN) return;
   remember(memory, FRONT, { acct: ids[0], account });

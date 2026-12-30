@@ -75,7 +75,7 @@ const tableRow = ([when, what, amount]) =>
   `<tr><td class="jsa_month">${when.replace(/^Mar (\d+), /, "3/$1/")}</td><td class="jsa_desc">${what}</td><td class="jsa_amount">${amount}</td></tr>`;
 const oneAccount = {
   mealPlan: `<h3 class="table-heading">Flex</h3><table>${[["", "Current Balance", "$100.00"], ...purchases.slice(0, 5)].map(tableRow).join("")}</table>
-    <a href="statementnew.php?acct=4">Statements</a>`,
+    `,
   statement: (dates) => statement({ ...dates, opening: "355.00", closing: "100.00", rows: purchases }),
 };
 const COURSEWORK = [["get_whats_due"], ["get_changes"]];
