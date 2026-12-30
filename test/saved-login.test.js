@@ -79,7 +79,8 @@ test("Duo is approved on the phone, without a window", async (t) => {
   await assert.rejects(session.read(mealPlan), /approve the sign-in, usually with a Duo request on their phone.*call this tool again/);
   await pages.at(-1).getByText("Approve").click();
   assert.equal((await session.read(mealPlan)).length, 2);
-  assert.equal(unt.logins.length, 1);
+  // Once without a browser, where Duo shows that the login was right, and then in the hidden one.
+  assert.equal(unt.logins.length, 2);
   assert.equal(windows.length, 0);
   assert.ok(await open().load());
 });
