@@ -5,6 +5,7 @@ import { createServer } from "../../src/server.js";
 import { Session } from "../../src/session.js";
 import { stopWithClient } from "../../src/shutdown.js";
 import { fakeUnt } from "./fake-unt.js";
+import { opensWindows } from "./setup.js";
 
 const unt = fakeUnt();
 const session = new Session({
@@ -14,4 +15,4 @@ const session = new Session({
   replyWithin: 8000,
 });
 stopWithClient(session);
-await createServer(session).connect(new StdioServerTransport());
+await createServer(opensWindows(session)).connect(new StdioServerTransport());

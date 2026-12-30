@@ -189,6 +189,7 @@ function createApi(send, { hidden = new Map() } = {}) {
  */
 export const canvas = (query, key) => ({
   name: "Canvas",
+  site: "canvas",
   query,
   login: { microsoft: true },
   url: `${HOME}${API}users/self`,

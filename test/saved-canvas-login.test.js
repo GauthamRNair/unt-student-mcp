@@ -7,7 +7,6 @@ import { canvas, listCourses } from "../src/canvas.js";
 import { mealPlan } from "../src/meal-plan.js";
 import { SavedLogin } from "../src/saved-login.js";
 import { Store } from "../src/store.js";
-import { signInByHand } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
 
 const EMAIL = "student@example.edu";
@@ -39,7 +38,7 @@ test("it is used only once the session has ended", async (t) => {
   unt.site.expired = true;
   assert.ok((await session.read(courses)).result.length);
   assert.equal(unt.logins.length, 2);
-  assert.equal(windows.length, 2);
+  assert.equal(windows.length, 0);
   // A read in the background never signs in.
   unt.site.expired = true;
   await assert.rejects(session.read(courses, { background: true }), /needs a sign-in/);
@@ -57,14 +56,15 @@ for (const extra of ["stay", "accounts"]) {
 
 test("a rejected Canvas login is tried once, even after a restart", async (t) => {
   const open = await saved(t, "wrong");
-  const first = setup(t, { canvasLogin: open(), onWindow: nobody, replyWithin: 9000 });
+  const first = setup(t, { canvasLogin: open(), onWindow: nobody });
   await assert.rejects(first.session.read(courses), (error) => {
-    assert.match(error.message, /window is open.*won't be tried again.*--save-canvas-login/);
+    assert.match(error.message, /isn't signed in.*won't be tried again.*--save-canvas-login.*sign_in/);
     assert.doesNotMatch(error.message, /wrong|student/);
     return true;
   });
   assert.equal(first.unt.logins.length, 1);
-  const second = setup(t, { canvasLogin: open(), onWindow: signInByHand });
+  const second = setup(t, { canvasLogin: open() });
+  await second.session.signIn(courses);
   assert.ok((await second.session.read(courses)).result.length);
   assert.deepEqual(second.unt.logins.map(({ password }) => password), ["secret"]);
   assert.equal(await open().load(), null);
@@ -72,10 +72,11 @@ test("a rejected Canvas login is tried once, even after a restart", async (t) =>
 
 test("a verification at Microsoft is left to the student", async (t) => {
   const open = await saved(t);
-  let window;
-  const { session, unt } = setup(t, { site: { microsoft: "verify" }, canvasLogin: open(), onWindow: async (page) => (window = page), replyWithin: 9000 });
-  await assert.rejects(session.read(courses), /window is open/);
-  await window.getByRole("button", { name: "Approve" }).click();
+  const pages = [];
+  const { session, unt, windows } = setup(t, { site: { microsoft: "verify" }, canvasLogin: open(), sayApproveAfter: 100, onHidden: (page) => pages.push(page) });
+  await assert.rejects(session.read(courses), /approve the sign-in/);
+  assert.equal(windows.length, 0);
+  await pages.at(-1).getByRole("button", { name: "Approve" }).click();
   assert.ok((await session.read(courses)).result.length);
   assert.equal(unt.logins.length, 1);
   assert.ok(await open().load());
@@ -85,8 +86,8 @@ test("an unknown page, or one that sends to another site, gets nothing", async (
   const open = await saved(t);
   const field = '<input name="loginfmt" id="i0116"><input type="password" name="passwd" id="i0118"><button id="idSIButton9">Sign in</button>';
   for (const microsoftForm of [`<form method="post" action="https://example.com/">${field}</form>`, '<form method="post"><input type="password" name="other"><button>Go</button></form>']) {
-    const { session, unt } = setup(t, { site: { microsoftForm }, canvasLogin: open(), onWindow: nobody, replyWithin: 7000 });
-    await assert.rejects(session.read(courses), /window is open/);
+    const { session, unt } = setup(t, { site: { microsoftForm }, canvasLogin: open(), onWindow: nobody, stuckAfter: 3000 });
+    await assert.rejects(session.read(courses), /a page this server doesn't know/);
     assert.deepEqual(unt.logins, []);
     assert.equal(unt.visited.some((address) => address.startsWith("example.com")), false);
     await open().save();
@@ -95,7 +96,9 @@ test("an unknown page, or one that sends to another site, gets nothing", async (
 
 test("without a saved Canvas login nothing changes, also when the other sites have one", async (t) => {
   const open = await saved(t);
-  const { session, unt, windows } = setup(t, { login: open(), onWindow: (page) => (page.url() ? signInByHand(page) : null) });
+  const { session, unt, windows } = setup(t, { login: open() });
+  await assert.rejects(session.read(courses), /call sign_in with site "canvas"/);
+  await session.signIn(courses);
   assert.ok((await session.read(courses)).result.length);
   assert.deepEqual(unt.logins.map(({ password }) => password), ["secret"]);
   assert.equal(windows.length, 1);

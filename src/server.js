@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { canvas as canvasSource } from "./canvas.js";
 import { registerCanvasTools } from "./canvas-tools.js";
 import { registerCourseworkTools } from "./coursework-tools.js";
 import { addDays, isDate, monthsBefore, today } from "./dates.js";
@@ -15,7 +16,7 @@ export const { version } = JSON.parse(readFileSync(new URL("../package.json", im
 
 // Long enough to cover a term.
 const HISTORY_MONTHS = 6;
-const SIGN_IN_NOTE = "May open a browser window for the user to sign in to UNT.";
+const SIGN_IN_NOTE = "Never opens a window. If a sign-in is needed, the answer says what to do.";
 
 export function createServer(session, { canvas = true, stores } = {}) {
   const server = new McpServer({ name: "unt-student-mcp", version });
@@ -108,11 +109,30 @@ export function createServer(session, { canvas = true, stores } = {}) {
     registerCourseworkTools(server, recent, SIGN_IN_NOTE, stores);
   }
 
+  const sites = [mealPlan, classSchedule, ...(canvas ? [canvasSource(async () => null)] : [])];
+  server.registerTool(
+    "sign_in",
+    {
+      title: "Sign in",
+      description:
+        "Opens a browser window on the user's computer, where they sign in to one UNT site by hand. " +
+        "Call this only after another tool said that a sign-in is needed and the user agreed to it. Never ask for their password in the chat.",
+      inputSchema: { site: z.enum(sites.map(({ site }) => site)).describe("The site to sign in to. Each has its own sign-in") },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ site }) =>
+      reply(async () => {
+        const source = sites.find((source) => source.site === site);
+        await session.signIn(source);
+        return `Signed in to ${source.name}.`;
+      })
+  );
+
   server.registerTool(
     "sign_out",
     {
       title: "Sign out",
-      description: "Forget the current UNT session. The next request will ask the user to sign in again.",
+      description: "Forget the current UNT session. The next request needs a new sign-in.",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     () =>

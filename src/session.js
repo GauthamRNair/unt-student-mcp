@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { launchBrowser, NO_RESPONSE, passOver, showWindow } from "./browser.js";
+import { launchBrowser, NO_RESPONSE, passOver } from "./browser.js";
 import { openHttp } from "./direct.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 import { MicrosoftLogin } from "./microsoft-login.js";
@@ -12,16 +12,27 @@ const HIDDEN_POLL_MS = 100;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
-// How long a sign-in with a saved login may stay on one page before its window is shown.
-const SHOW_MS = 20_000;
-// How long it may take in total. The window has to be there once a tool asks the user to finish in it.
-const SHOW_ANYWAY_MS = 45_000;
+// How long a hidden sign-in may stay on one page before it is given up.
+const STUCK_MS = 30_000;
+// How long the student has to approve it, and how soon a waiting tool says so.
+const APPROVE_MS = 2 * 60_000;
+const SAY_APPROVE_MS = 15_000;
 // A blank page normally opens within a second or two. The last try gets twice as long, for a busy computer.
 const BLANK_PAGE_MS = 10_000;
 
 const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
+
+const APPROVAL = Symbol("approval");
+
+// For a tool call that can't wait any longer.
+const whatToWaitFor = ({ source: { name }, window, approving }) =>
+  window
+    ? `A browser window is open for signing in to ${name}. Ask the user to finish signing in there, then call this tool again.`
+    : approving
+      ? `${name} wants the user to approve the sign-in, usually with a Duo request on their phone. Ask them to approve it if they are signing in right now, then call this tool again.`
+      : `Still signing in to ${name} with the saved login. Nothing is needed from the user. Call this tool again.`;
 
 // Resolves to whether it closed. A frozen page can keep its context from closing.
 const close = (target) =>
@@ -36,18 +47,19 @@ const close = (target) =>
 /**
  * Reads pages from UNT sites with the student's own browser session.
  *
- * The first read of each site opens a visible window where the student signs in.
- * Later reads use a hidden browser, and a window opens again only if the site asks
- * for a login. Cookies are held in memory only, so quitting the MCP client ends
- * the session.
+ * Reading never opens a window. If a site wants a sign-in, a saved login is used in a
+ * hidden browser. Without one, the read fails and says how to sign in. Only signIn opens
+ * a window, where the student signs in by hand. Cookies are held in memory only, so
+ * quitting the MCP client ends the session.
  *
- * A source is { name, url, createReader, reopen, readDirectly, checkDirect }.
+ * A source is { name, site, url, createReader, reopen, readDirectly, checkDirect }.
+ * `site` is what the sign_in tool calls it.
  * createReader returns a function that is called with the page until it returns a
  * value. With `reopen`, later reads start from the page that was read last, not from
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
  * findAddress can give the address to read directly, if it isn't the page's own.
- * A sign-in window starts at signInUrl, if there is one. passOver names a page
+ * A sign-in starts at signInUrl, if there is one. passOver names a page
  * that isn't needed on the way, and the address to open instead.
  * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  * Canvas signs in at Microsoft, with a login of its own.
@@ -80,7 +92,8 @@ export class Session {
       // A SavedLogin, for the sites that end every session after a short time.
       login: null,
       canvasLogin: null,
-      showAfter: SHOW_MS,
+      stuckAfter: STUCK_MS,
+      sayApproveAfter: SAY_APPROVE_MS,
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
       // Extra time to finish a read that has already started.
@@ -95,8 +108,13 @@ export class Session {
     };
   }
 
-  /** A background read never opens a sign-in window. It fails with SignInRequired instead. */
-  async read(source, { background = false } = {}) {
+  /** Opens a window for signing in, unless the site still accepts the current session. */
+  async signIn(source) {
+    await this.read(source, { window: true });
+  }
+
+  /** A background read never signs in, not even with a saved login. It fails with SignInRequired instead. */
+  async read(source, { background = false, window = false } = {}) {
     const replyBy = Date.now() + this.#options.replyWithin;
     const inTime = (promise) =>
       Promise.race([
@@ -106,7 +124,7 @@ export class Session {
 
     for (;;) {
       this.#reportLoop(source);
-      const attempt = await inTime(this.#tryWithoutWindow(source, { background }));
+      const attempt = await inTime(this.#tryWithoutSignIn(source, { background, window }));
       if (!attempt) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
       if (attempt.value) return attempt.value.result;
 
@@ -114,17 +132,13 @@ export class Session {
       const signIn = this.#signIn;
       if (!signIn) continue;
       const ours = signIn.source === source;
-      const finished = await inTime(ours ? signIn.result : signIn.result.catch(() => {})).catch((error) => {
+      // Once the student has been asked to approve it, the next call waits for the result.
+      const result = ours ? signIn.result : signIn.result.catch(() => {});
+      const finished = await inTime(Promise.race([result, ...(signIn.approving ? [] : [signIn.approval])])).catch((error) => {
         this.#loop = null;
         throw error;
       });
-      if (!finished) {
-        throw new SignInRequired(
-          `A browser window is open for signing in to ${signIn.source.name}. ` +
-            "Ask the user to finish signing in there, then call this tool again." +
-            (this.#loginFor(signIn.source)?.note ?? "")
-        );
-      }
+      if (!finished || finished.value === APPROVAL) throw new SignInRequired(whatToWaitFor(signIn));
       if (ours) return finished.value;
     }
   }
@@ -160,7 +174,7 @@ export class Session {
   }
 
   // Reads without a browser don't wait their turn, not even for a sign-in to another site.
-  async #tryWithoutWindow(source, options) {
+  async #tryWithoutSignIn(source, options) {
     if (this.#isSaved(source)) await (this.#restored ??= this.#restore(source));
     const signingIn = this.#signIn?.source.name === source.name;
     if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
@@ -190,20 +204,20 @@ export class Session {
     this.#signedIn.set(source.name, { address: source.url, reader: source.createReader, agreed: false });
   }
 
-  // Resolves to null when a sign-in window is open, including one this call opened.
-  #tryHidden(source, { background }) {
+  // Resolves to null when a sign-in is under way, including one this call started.
+  #tryHidden(source, { background, window }) {
     const run = this.#queue.then(async () => {
       if (this.#signIn) return null;
       // There is no session to find yet, and looking for one can take a long time.
       if (!this.#signedIn.has(source.name)) {
-        if (!background) this.#startSignIn(source);
+        if (!background) await this.#startSignIn(source, { window });
         return null;
       }
       try {
-        return { result: await this.#visit(source, { headless: true }) };
+        return { result: await this.#visit(source) };
       } catch (error) {
         if (!(error instanceof SignInRequired)) throw error;
-        if (!background) this.#startSignIn(source);
+        if (!background) await this.#startSignIn(source, { window });
         return null;
       }
     });
@@ -264,25 +278,41 @@ export class Session {
     if (!reads) ready.then((http) => http.dispose()).catch(() => {});
   }
 
-  #startSignIn(source) {
-    const result = this.#visit(source, { headless: false }).finally(() => {
+  async #startSignIn(source, { window }) {
+    const saved = window ? null : this.#loginFor(source);
+    if (!window && !(await saved?.isUsable())) throw this.#needsStudent(source);
+    let askForApproval;
+    const approval = new Promise((resolve) => (askForApproval = () => resolve(APPROVAL)));
+    const signIn = { source, window, approval, askForApproval, approving: false };
+    const result = this.#visit(source, { signIn, saved }).finally(() => {
       this.#signIn = null;
     });
     result.catch((error) => {
       if (error instanceof SignInLoop) this.#loop = { name: source.name, error };
     });
-    this.#signIn = { source, result };
+    signIn.result = result;
+    this.#signIn = signIn;
   }
 
-  async #visit(source, { headless }) {
+  #needsStudent(source, why = "") {
+    const saved = this.#loginFor(source);
+    return new SignInRequired(
+      `The user isn't signed in to ${source.name}.${why}${saved?.note ?? ""} ` +
+        `Ask whether they want to sign in now. If they do, call sign_in with site "${source.site}", which opens a browser window on their computer.` +
+        // Only offered where a login can be saved, and not again once there is one.
+        (saved && !saved.note && !why ? ` To skip this in future, they can save their login with ${saved.flag}, as the README explains.` : "")
+    );
+  }
+
+  // Without a signIn, it only reads. Its window decides whether the student can see the browser.
+  async #visit(source, { signIn, saved } = {}) {
     const { readTimeout, signInTimeout, grace } = this.#options;
-    const timeout = headless ? readTimeout : signInTimeout;
+    const headless = !signIn?.window;
+    const timeout = signIn ? signInTimeout : readTimeout;
     // Reading the saved login takes about a second, and so does starting the browser. Loading never fails.
-    const loading = headless ? null : this.#loginFor(source)?.load();
+    const loading = saved?.load();
     const { browser, context, page } = await this.#openBrowser({ headless });
     const login = await loading;
-    // Nothing needs the student yet, so the window stays out of the way.
-    if (login) await showWindow(page, false);
 
     let expired = false;
     // Closing the browser is the only way to stop a page that has frozen.
@@ -292,13 +322,10 @@ export class Session {
     }, timeout + grace);
 
     try {
-      const value = await this.#poll(page, source, { headless, login, deadline: Date.now() + timeout });
-      // storageState opens another window for a moment, which would bring up the minimized one.
-      // None of the sites needs more than its cookies.
-      this.#cookies = login
-        ? { cookies: await context.cookies(), origins: this.#cookies?.origins ?? [] }
-        : await context.storageState();
-      if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
+      if (saved && !login) throw this.#needsStudent(source);
+      const value = await this.#poll(page, source, { signIn, saved, login, deadline: Date.now() + timeout });
+      this.#cookies = await context.storageState();
+      if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: Boolean(signIn) });
       this.#forgetHttp();
       const address = (await source.findAddress?.(page)) ?? page.url();
       // A source that has to match the browser is compared with its own last answer, not with
@@ -389,22 +416,24 @@ export class Session {
     throw new UntError(NO_RESPONSE);
   }
 
-  async #poll(page, source, { headless, login, deadline }) {
+  async #poll(page, source, { signIn: current, saved, login, deadline }) {
     const site = hostOf(source.url);
     const last = this.#signedIn.get(source.name);
     const read = source.createReader(last?.value, this.#plans);
     let awaySince = null;
-    const saved = this.#loginFor(source);
     const microsoft = login && source.login.microsoft ? new MicrosoftLogin(login) : null;
-    // Goes from ready to sent and then done, because a saved login is only ever sent once.
-    let use = login ? "ready" : "done";
-    const showAnyway = Date.now() + SHOW_ANYWAY_MS;
-    const nextShow = () => Math.min(Date.now() + this.#options.showAfter, showAnyway);
-    let hiddenUntil = login ? nextShow() : 0;
-    const show = async () => {
-      if (hiddenUntil) await showWindow(page, true);
-      hiddenUntil = 0;
+    // A saved login is only ever sent once.
+    let use = login ? "ready" : null;
+    let movedAt = Date.now();
+    // Set while the site waits for the student to approve the sign-in, such as with Duo.
+    let approveBy = null;
+    const waitForApproval = () => {
+      if (approveBy) return;
+      approveBy = Date.now() + APPROVE_MS;
+      current.approving = true;
+      sleep(this.#options.sayApproveAfter, null, { ref: false }).then(current.askForApproval);
     };
+    const unknownPage = () => this.#needsStudent(source, " The saved login didn't get through, because the site showed a page this server doesn't know.");
     // Goes from start to asked, submitted, returned and away. Redirects alone can't
     // show a loop: Canvas passes through its own site on the way to the login page.
     let signIn = "start";
@@ -416,23 +445,18 @@ export class Session {
       else if (signIn === "submitted" && onSite) signIn = "returned";
     });
     page.on("framenavigated", (frame) => {
-      if (hiddenUntil && frame === page.mainFrame()) hiddenUntil = nextShow();
+      if (frame === page.mainFrame()) movedAt = Date.now();
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
     if (source.passOver) await passOver(page, source.passOver);
-    const reopened = headless && source.reopen && last?.address;
-    await this.#open(page, source, reopened || (!headless && source.signInUrl) || source.url);
+    const reopened = !current && source.reopen && last?.address;
+    await this.#open(page, source, reopened || (current && source.signInUrl) || source.url);
     while (Date.now() < deadline) {
       let value;
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
-          if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
-          if (!microsoft && use === "sent" && (await isAskedAgain(page))) {
-            use = "done";
-            await saved.rejected();
-            await show();
-          }
+          if (!current) throw new SignInRequired(`${source.name} needs a sign-in.`);
           if (hostOf(page.url()) !== site) {
             if (signIn === "start") signIn = "asked";
             if (signIn === "away") {
@@ -443,27 +467,29 @@ export class Session {
               );
             }
           }
+          if (!microsoft && use === "sent" && (await isAskedAgain(page))) {
+            await saved.rejected();
+            throw this.#needsStudent(source);
+          }
           if (!microsoft && use === "ready" && new URL(page.url()).origin === source.login.origin) {
             await saved.trying();
             use = "sent";
             if (!(await submitLogin(page, source.login, login))) {
-              use = "done";
               await saved.accepted();
-              await show();
+              throw unknownPage();
             }
           }
         }
-        const step = use === "done" ? null : await microsoft?.look(page);
+        const step = await microsoft?.look(page);
         if (step === "rejected") {
-          use = "done";
           await saved.rejected();
-          await show();
+          throw this.#needsStudent(source);
         } else if (step === "verify") {
-          await show();
+          waitForApproval();
         } else if (step) {
           if (use === "ready") await saved.trying();
           use = "sent";
-          if (!(await microsoft.take(page, step))) await show();
+          await microsoft.take(page, step);
         }
         value = await read(page);
         if (value && use === "sent") await saved.accepted();
@@ -473,19 +499,23 @@ export class Session {
       }
       if (value) return value;
 
-      // Duo is for the student to answer.
-      if (hiddenUntil && (Date.now() > hiddenUntil || hostOf(page.url()).endsWith(".duosecurity.com"))) await show();
+      if (login) {
+        // Duo is for the student to answer.
+        if (hostOf(page.url()).endsWith(".duosecurity.com")) waitForApproval();
+        if (approveBy && Date.now() > approveBy) throw this.#needsStudent(source, " The sign-in wasn't approved in time.");
+        if (!approveBy && Date.now() - movedAt > this.#options.stuckAfter) throw unknownPage();
+      }
       if (hostOf(page.url()) === site) awaySince = null;
       else awaySince ??= Date.now();
-      if (headless && awaySince && Date.now() - awaySince > REDIRECT_MS) {
+      if (!current && awaySince && Date.now() - awaySince > REDIRECT_MS) {
         throw new SignInRequired(`${source.name} needs a sign-in.`);
       }
-      await page.waitForTimeout(headless || hiddenUntil ? HIDDEN_POLL_MS : POLL_MS);
+      await page.waitForTimeout(current?.window ? POLL_MS : HIDDEN_POLL_MS);
     }
 
-    if (headless && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);
+    if (!current && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);
     throw new UntError(
-      headless
+      !current
         ? `${source.name} opened, but the expected information wasn't there. The site may be down or may have changed.`
         : `The ${source.name} sign-in was not finished in time.`
     );

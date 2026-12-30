@@ -209,6 +209,9 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
       if (!headless) context.on("page", (page) => signInByHand(page, "secret", { pause: 0 }).catch(() => {}));
     },
   });
+  // First calls are timed with their sign-in. Older versions always open the window themselves.
+  const read = session.read.bind(session);
+  session.read = (source, options) => read(source, { window: true, ...options });
   const client = new Client({ name: "bench", version: "1.0.0" });
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
   await createServer(session).connect(theirs);
