@@ -57,35 +57,39 @@ const quoted = (target) => {
 };
 
 /** Windows Credential Manager. */
-export const windowsVault = (target = TARGET) => ({
-  /** Windows's own dialog takes the password, so it isn't typed into this program. Resolves to whether it was saved. */
-  ask: async () =>
-    (await powershell(
-      `${API}
-$login = Get-Credential -Message 'Your UNT EUID and password. They are saved in Windows Credential Manager on this computer.'
+export const windowsVault = (target = TARGET, { email = false } = {}) => {
+  const message = `Your UNT ${email ? "email address" : "EUID"} and password. They are saved in Windows Credential Manager on this computer.`;
+  return {
+    /** Windows's own dialog takes the password, so it isn't typed into this program. Resolves to whether it was saved. */
+    ask: async () =>
+      (await powershell(
+        `${API}
+$login = Get-Credential -Message '${message}'
 if ($login) {
   $plain = $login.GetNetworkCredential()
-  if ($plain.UserName -and $plain.Password) { [UntVault]::Write(${quoted(target)}, $plain.UserName, $plain.Password); 'saved' }
+  $user = ${email ? "$login.UserName" : "$plain.UserName"}
+  if ($user ${email ? "-like '*?@?*'" : ""} -and $plain.Password) { [UntVault]::Write(${quoted(target)}, $user, $plain.Password); 'saved' }
 }`,
-      { dialog: true, timeout: 10 * 60_000 }
-    )) === "saved",
-  read: async () => {
-    const output = await powershell(`${API}
+        { dialog: true, timeout: 10 * 60_000 }
+      )) === "saved",
+    read: async () => {
+      const output = await powershell(`${API}
 $login = [UntVault]::Read(${quoted(target)})
 if ($login) { $login | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) } }`);
-    const [user, password] = output.split(/\s+/).map((text) => Buffer.from(text, "base64").toString("utf8"));
-    return user && password ? { user, password } : null;
-  },
-  /** For tests. */
-  write: (user, password) =>
-    powershell(
-      `${API}
+      const [user, password] = output.split(/\s+/).map((text) => Buffer.from(text, "base64").toString("utf8"));
+      return user && password ? { user, password } : null;
+    },
+    /** For tests. */
+    write: (user, password) =>
+      powershell(
+        `${API}
 $login = [Console]::In.ReadToEnd() -split " " | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
 [UntVault]::Write(${quoted(target)}, $login[0], $login[1])`,
-      { input: [user, password].map((text) => Buffer.from(text, "utf8").toString("base64")).join(" ") }
-    ),
-  remove: () => powershell(`${API}\n[UntVault]::Delete(${quoted(target)})`),
-});
+        { input: [user, password].map((text) => Buffer.from(text, "utf8").toString("base64")).join(" ") }
+      ),
+    remove: () => powershell(`${API}\n[UntVault]::Delete(${quoted(target)})`),
+  };
+};
 
 /**
  * The student's UNT login, if they saved one. UNT locks an account after repeated failures, so a
@@ -96,13 +100,15 @@ export class SavedLogin {
   #vault;
   #store;
   #now;
+  #flag;
   /** For the student, when there is a saved login that can't be used. */
   note = "";
 
-  constructor({ vault = windowsVault(), store = new Store("saved-login.json"), now = Date.now } = {}) {
+  constructor({ vault = windowsVault(), store = new Store("saved-login.json"), flag = "--save-login", now = Date.now } = {}) {
     this.#vault = vault;
     this.#store = store;
     this.#now = now;
+    this.#flag = flag;
   }
 
   async save() {
@@ -142,10 +148,18 @@ export class SavedLogin {
 
   #explainRejected() {
     this.note =
-      " UNT asked for the login again after the saved one was sent, so the saved one won't be tried again. " +
-      "To save a new one, the user can run the server with --save-login in a terminal. Never ask for the password in the chat.";
+      " UNT didn't accept the saved login, so it won't be tried again. " +
+      `To save a new one, the user can run the server with ${this.#flag} in a terminal. Never ask for the password in the chat.`;
   }
 }
+
+/** Canvas signs in at Microsoft, which wants the email address instead of the EUID. */
+export const savedCanvasLogin = () =>
+  new SavedLogin({
+    vault: windowsVault(`${TARGET}-canvas`, { email: true }),
+    store: new Store("saved-canvas-login.json"),
+    flag: "--save-canvas-login",
+  });
 
 /**
  * Whether a new login page is showing after submitLogin. The page may be on its way to the next

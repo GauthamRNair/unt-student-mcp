@@ -190,6 +190,7 @@ function createApi(send, { hidden = new Map() } = {}) {
 export const canvas = (query, key) => ({
   name: "Canvas",
   query,
+  login: { microsoft: true },
   url: `${HOME}${API}users/self`,
   readDirectly: async (http, { plans }) => {
     const send = limited(http, fetchDirectly(http));
