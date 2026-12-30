@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { chromium } from "playwright-core";
 import { UntError } from "./errors.js";
 
 // Uses a browser that is already installed, so there is nothing to download.
@@ -46,6 +45,7 @@ async function withFastClose(browser, name) {
 }
 
 async function start(candidate, { headless, timeout }) {
+  const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ ...candidate, headless, timeout });
   const ready = await Promise.race([withFastClose(browser, nameOf(candidate)), sleep(timeout, null, { ref: false })]);
   if (ready) return ready;

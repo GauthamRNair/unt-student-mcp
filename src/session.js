@@ -1,6 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { request } from "playwright-core";
 import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 
@@ -61,7 +60,11 @@ export class Session {
   constructor(options = {}) {
     this.#options = {
       launch: launchBrowser,
-      connect: (storageState) => request.newContext({ storageState, userAgent: "unt-student-mcp" }),
+      // Loaded when it is first needed, so that the server starts sooner.
+      connect: async (storageState) => {
+        const { request } = await import("playwright-core");
+        return request.newContext({ storageState, userAgent: "unt-student-mcp" });
+      },
       prepare: async () => {},
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
