@@ -1,3 +1,4 @@
+import { courseWork } from "./assignments.js";
 import { CanvasRefused, inTerm } from "./canvas.js";
 import { toCentral } from "./dates.js";
 
@@ -20,8 +21,7 @@ export async function termWork(api, courses) {
     (courses ?? (await currentCourses(api))).map(async ({ id, course_code, name }) => {
       const course = { id, code: course_code ?? null, name: name ?? null };
       try {
-        const path = `/api/v1/courses/${id}/assignments?include[]=submission&order_by=due_at&per_page=100`;
-        return { ...course, assignments: await api.get(path) };
+        return { ...course, assignments: (await courseWork(api, id)).assignments };
       } catch (error) {
         if (!(error instanceof CanvasRefused)) throw error;
         return { ...course, assignments: null };

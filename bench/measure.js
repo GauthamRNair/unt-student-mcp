@@ -36,18 +36,19 @@ export const NETWORKS = {
 const REPEATS = 2;
 
 const many = (count, make) => Array.from({ length: count }, (_, i) => make(i + 1));
+const assignments = many(100, (id) => ({
+  id,
+  name: `Example ${id}`,
+  assignment_group_id: (id % 4) + 1,
+  due_at: "2030-02-01T05:59:00Z",
+  points_possible: 10,
+  submission: { score: 9, workflow_state: "graded" },
+}));
 const canvasData = {
-  "/api/v1/courses/10/assignments": json(
-    many(100, (id) => ({
-      id,
-      name: `Example ${id}`,
-      assignment_group_id: (id % 4) + 1,
-      due_at: "2030-02-01T05:59:00Z",
-      points_possible: 10,
-      submission: { score: 9, workflow_state: "graded" },
-    }))
+  "/api/v1/courses/10/assignments": json(assignments),
+  "/api/v1/courses/10/assignment_groups": json(
+    many(4, (id) => ({ id, name: `Group ${id}`, group_weight: 25, rules: {}, assignments: assignments.filter((a) => a.assignment_group_id === id) }))
   ),
-  "/api/v1/courses/10/assignment_groups": json(many(4, (id) => ({ id, name: `Group ${id}`, group_weight: 25, rules: {} }))),
   "/api/v1/users/self/todo": json(many(10, (id) => ({ type: "submitting", assignment: { name: `Example ${id}` } }))),
   "/api/v1/announcements": json(many(10, (id) => ({ context_code: "course_10", title: `Example ${id}`, message: "Hello" }))),
 };
@@ -60,7 +61,9 @@ const ids = many(24, (n) => 100 + n);
 const realCourses = {
   "/api/v1/courses": json(ids.map((id, n) => (n < 10 ? { id, name: `Example ${id}`, term: n < 4 ? thisTerm : past } : { id }))),
   ...Object.fromEntries(ids.slice(10).map((id) => [`/api/v1/courses/${id}`, json({ id, name: `Example ${id}`, term: past })])),
-  ...Object.fromEntries(ids.slice(0, 4).map((id) => [`/api/v1/courses/${id}/assignments`, canvasData["/api/v1/courses/10/assignments"]])),
+  ...Object.fromEntries(
+    ids.slice(0, 4).flatMap((id) => ["assignments", "assignment_groups"].map((list) => [`/api/v1/courses/${id}/${list}`, canvasData[`/api/v1/courses/10/${list}`]]))
+  ),
 };
 // The same list, for a student whose 14 past courses Canvas doesn't describe at all.
 const noAccess = json({ status: "unauthorized", errors: [{ message: "user not authorized" }] }, { status: 401 });
