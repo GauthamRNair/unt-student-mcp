@@ -12,8 +12,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { fakeUnt, json, signInByHand, statement } from "../test/helpers/fake-unt.js";
 
 // How long each answer takes. "even" makes extra requests easy to see, and stays the same so results can be compared.
-// "india" is what the real sites took on 2026-12-30, signed in, from a laptop in India. "us" is an estimate: the same
-// times, less the difference one trip makes between India and a machine in Virginia (271, 242 and 227 ms, measured
+// "distant" is what the real sites took on 2026-12-30, signed in, over a distant connection. "us" is an estimate: the same
+// times, less the difference one trip makes between that connection and one in the US (271, 242 and 227 ms, measured
 // signed out). Nobody has measured the signed-in sites from the US.
 const slowness = ({ canvas, front, statement, csv, myUnt }) => (host, path) => {
   if (host === "unt.instructure.com") return canvas;
@@ -28,8 +28,8 @@ export const NETWORKS = {
     about: "delays estimated for the US: Canvas 90 ms, meal plan 950 ms, statement 1,750 ms, its CSV 160 ms, myUNT 680 ms",
     slow: slowness({ canvas: 90, front: 950, statement: 1750, csv: 160, myUnt: 680 }),
   },
-  india: {
-    about: "delays measured from India: Canvas 360 ms, meal plan 1,200 ms, statement 2,000 ms, its CSV 400 ms, myUNT 910 ms",
+  distant: {
+    about: "delays measured over a distant connection: Canvas 360 ms, meal plan 1,200 ms, statement 2,000 ms, its CSV 400 ms, myUNT 910 ms",
     slow: slowness({ canvas: 360, front: 1200, statement: 2000, csv: 400, myUnt: 910 }),
   },
 };
@@ -53,7 +53,7 @@ const canvasData = {
   "/api/v1/announcements": json(many(10, (id) => ({ context_code: "course_10", title: `Example ${id}`, message: "Hello" }))),
 };
 
-// A student's real mix: 24 courses, of which Canvas lists 14 by id only, and four classes this term.
+// An example mix: 24 courses, of which Canvas lists 14 by id only, and four classes this term.
 const inDays = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
 const thisTerm = { name: "This term", start_at: inDays(-60), end_at: inDays(60) };
 const past = { name: "Past term", start_at: inDays(-400), end_at: inDays(-300) };

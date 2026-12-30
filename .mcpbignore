@@ -9,3 +9,4 @@
 *.d.mts
 *.d.cts
 *.map
+/CONTRIBUTING.md

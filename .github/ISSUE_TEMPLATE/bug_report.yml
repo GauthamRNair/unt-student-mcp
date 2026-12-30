@@ -1,0 +1,32 @@
+name: Bug report
+description: Something doesn't work, or an answer is wrong
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out your name, EUID, student ID, grades, balances and passwords, also in screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact error message, if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: site
+    attributes:
+      label: Which part?
+      options: [Meal plan, Class schedule, Canvas, Signing in, Installing, Something else]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in your app's extension settings, or by `unt-student-mcp --version`
+  - type: input
+    id: setup
+    attributes:
+      label: App and system
+      placeholder: Claude Desktop on Windows 11
+    validations:
+      required: true

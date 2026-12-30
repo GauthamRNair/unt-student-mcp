@@ -1,6 +1,8 @@
-# unt-student-mcp
+# UNT Student MCP
 
-An MCP server that lets your AI assistant look up your University of North Texas coursework, class schedule and meal plan balance.
+[![Latest release](https://img.shields.io/github/v/release/GauthamRNair/unt-student-mcp?label=release)](https://github.com/GauthamRNair/unt-student-mcp/releases/latest) [![MIT license](https://img.shields.io/github/license/GauthamRNair/unt-student-mcp)](LICENSE)
+
+An [MCP](https://modelcontextprotocol.io) server that lets your AI assistant look up your University of North Texas coursework, class schedule and meal plan balance. It works with Claude, Codex, Cursor and other MCP clients.
 
 > "What's due this week, and what am I missing in Calculus?"
 >
@@ -13,17 +15,23 @@ This is an unofficial student project. It is not affiliated with or endorsed by 
 > [!IMPORTANT]
 > Instructure's [API policy](https://www.instructure.com/policies/canvas-api-policy) prohibits connecting to Canvas through MCP servers it has not approved, and it has not approved this one. Using the Canvas tools could cost you access to Canvas. You can [turn them off](#turning-off-canvas) and keep the rest.
 
+- **Read-only:** it can't submit work, send messages, change your classes or spend money.
+- **Runs on your computer:** there is no server in between and no account to create.
+- **You stay in control of your login:** you sign in on UNT's own page. Saving a login is optional.
+
+[Install](#install) · [Signing in](#signing-in) · [Tools](#tools) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Contributing](CONTRIBUTING.md)
+
 ## Install
 
 You need Google Chrome or Microsoft Edge. On Linux, Chromium also works.
 
 ### Claude Desktop
 
-Download `unt-student-mcp.mcpb` from the [latest release](https://github.com/GauthamRNair/unt-student-mcp/releases/latest) and double-click it. Nothing else is required.
+[Download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and double-click it. Nothing else is required.
 
 ### Other apps
 
-These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com). While this repository is private, Git also has to be signed in to a GitHub account that can see it.
+These need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com).
 
 First, install the server and confirm that it finds a supported browser:
 
@@ -97,26 +105,38 @@ On macOS and Linux you always sign in yourself.
 
 ## Tools
 
+**Meal plan and classes**
+
 | Tool | What it returns |
 | --- | --- |
 | `get_meal_plan` | Balances and the last few transactions from mealplans.unt.edu |
 | `get_meal_plan_history` | Every meal plan transaction in a period, with the balance after each. The last 6 months by default |
 | `get_class_schedule` | Registered classes from myUNT: sections, days, times, rooms and units |
-| `list_courses` | Canvas courses with current and final scores, for one term or all of them |
+
+**Canvas**
+
+| Tool | What it returns |
+| --- | --- |
+| `get_whats_due` | Unfinished work due soon in every course this term, with your corrections |
+| `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
+| `list_courses` | Courses with current and final scores, for one term or all of them |
 | `get_assignments` | Assignments in one course: due dates, scores, status and grading category |
 | `get_assignment_groups` | Grading categories, weights and drop rules for one course |
 | `get_todo` | Your Canvas to-do list |
 | `get_announcements` | Recent announcements in the courses you name |
-| `get_whats_due` | Unfinished work due soon in every course this term, with your corrections |
-| `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
 | `correct_whats_due` | Your saved corrections for one course. Canvas itself doesn't change |
 | `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
-| `sign_in` | Nothing. Opens a window to sign in by hand, if you agree |
-| `sign_out` | Nothing. Forgets the current session |
+
+**Signing in and out**
+
+| Tool | What it does |
+| --- | --- |
+| `sign_in` | Opens a window to sign in by hand, if you agree |
+| `sign_out` | Forgets the current session |
 
 Asking the same thing again within 5 minutes uses the last answer, and says when it was read. If that answer is over a minute old, the server also reads the site again in the background for next time. Ask for the latest, and your assistant can set `fresh` to read the site right away.
 
-The server only reads from UNT and Canvas. It can't submit work, send messages, change your classes or spend money. The schedule covers the term myUNT opens by default and leaves out waitlisted classes. Canvas times are converted to US Central, except in `canvas_get`, which returns them in UTC as Canvas does.
+The schedule covers the term myUNT opens by default and leaves out waitlisted classes. Canvas times are converted to US Central, except in `canvas_get`, which returns them in UTC as Canvas does.
 
 ### When Canvas is wrong
 
@@ -136,7 +156,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 - Session cookies and recent answers are kept in memory and are gone when the app quits, unless you turn on **Stay signed in to Canvas**. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
-UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.
+UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) (14.003) applies to anything you do with your account, including through this server.
 
 ## Troubleshooting
 
@@ -152,18 +172,9 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to a
 
 **A tool says the page may have changed.** UNT has probably redesigned it. Please [open an issue](https://github.com/GauthamRNair/unt-student-mcp/issues), and leave out your name, ID, grades and balances.
 
-## Development
+## Contributing
 
-```sh
-git clone https://github.com/GauthamRNair/unt-student-mcp.git
-cd unt-student-mcp
-npm install
-npm test
-```
-
-`npm test` uses made-up pages and never contacts UNT. `npm run test:live` signs in to the real sites with your account and reports only counts. To check one site, run `node test/live.js canvas`, `due`, `changes`, `myunt`, `mealplan` or `history`. `node test/lifetime.js` measures how long each site keeps you signed in, which takes most of a night. If a site check fails, it prints the pages the sign-in went through, without cookie values or the private parts of addresses. `npm run bench` times the server on made-up pages and writes a report with timelines and a flame graph to `dist/bench`. A pull request with the label `speed` gets the same test, with before and after images posted as a comment.
-
-Pushing a tag such as `v0.1.0`, matching the version in `package.json` and `manifest.json`, builds the Claude Desktop extension and publishes a release.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the automated tests, which never contact UNT.
 
 ## License
 
