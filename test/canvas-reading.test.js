@@ -157,3 +157,19 @@ test("canvas: calls made together share one session check, and the next call che
   unt.site.expired = true;
   assert.equal((await read()).result.id, 11);
 });
+
+test("canvas: a course that Canvas doesn't describe isn't asked about every time", async (t) => {
+  const { session, unt } = setup(t);
+  const names = async () => (await session.read(canvas(listCourses, "courses"))).result.map((course) => course.name);
+  const asked = () => unt.direct.filter((path) => path.startsWith("/api/v1/courses/12")).length;
+  await session.read(canvas(async () => true));
+  assert.deepEqual(await names(), ["Examples", "Past Examples", undefined]);
+  assert.equal(asked(), 1);
+  assert.deepEqual(await names(), ["Examples", "Past Examples", undefined]);
+  assert.deepEqual(await names(), ["Examples", "Past Examples", undefined]);
+  // The second call had already sent its requests by the time it knew.
+  assert.ok(asked() <= 2, `asked ${asked()} times`);
+  // Once the course opens, the list has its name.
+  unt.site.canvas = { "/api/v1/courses?page=2": json([{ id: 12, name: "Open again" }]) };
+  assert.deepEqual(await names(), ["Examples", "Past Examples", "Open again"]);
+});

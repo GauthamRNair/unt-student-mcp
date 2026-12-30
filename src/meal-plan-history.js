@@ -7,6 +7,8 @@ import { mealPlan, readAccounts } from "./meal-plan.js";
 const REQUEST_MS = 15_000;
 // The Flex account's number on the site, for when no page mentions one.
 const USUAL_ACCOUNT = "4";
+// More than any student has. Keeps a page full of numbers from turning into many requests.
+const MAX_ACCOUNTS = 6;
 
 // Runs in the page, so the request carries the student's session.
 async function fetchPage({ url, timeout }) {
@@ -70,7 +72,7 @@ async function readStatements({ address, front, get, start, end, expected = [] }
   expected.forEach(statement);
   // The front page may mention only some accounts, and the statement menu the rest.
   const [page, menu] = await Promise.all([front, open("statementnew.php", {}).catch(() => "")]);
-  const ids = [...new Set([...accountsIn(page), ...accountsIn(menu)])];
+  const ids = [...new Set([...accountsIn(page), ...accountsIn(menu)])].slice(0, MAX_ACCOUNTS);
   if (ids.length) {
     const found = (await Promise.all(ids.map(statement))).map((answer, i) => ({ id: ids[i], answer }));
     // A number that only looked like an account opens a page without a statement.

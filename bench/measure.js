@@ -50,6 +50,13 @@ const realCourses = {
   ...Object.fromEntries(ids.slice(10).map((id) => [`/api/v1/courses/${id}`, json({ id, name: `Example ${id}`, term: past })])),
   ...Object.fromEntries(ids.slice(0, 4).map((id) => [`/api/v1/courses/${id}/assignments`, canvasData["/api/v1/courses/10/assignments"]])),
 };
+// The same list, for a student whose 14 past courses Canvas doesn't describe at all.
+const noAccess = json({ status: "unauthorized", errors: [{ message: "user not authorized" }] }, { status: 401 });
+const hiddenIds = many(14, (n) => 300 + n);
+const hiddenCourses = {
+  "/api/v1/courses": json([...ids.slice(0, 10).map((id) => ({ id, name: `Example ${id}`, term: past })), ...hiddenIds.map((id) => ({ id }))]),
+  ...Object.fromEntries(hiddenIds.map((id) => [`/api/v1/courses/${id}`, noAccess])),
+};
 const COURSEWORK = [["get_whats_due"], ["get_changes"]];
 // get_changes saves the time of the last check. Keep that away from the real one.
 process.env.UNT_DATA_DIR = mkdtempSync(join(tmpdir(), "unt-bench-"));
@@ -204,6 +211,16 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
       }
       const together = TOOLS.slice(-5).map(([name, args]) => [name, { ...args, fresh: true }]);
       samples.push({ name: "Five Canvas calls at once", ...(await timeCall(client, spans, ...together)) });
+      if (network !== "even") {
+        const usual = unt.site.canvas;
+        unt.site.canvas = { ...usual, ...hiddenCourses };
+        const list = ["list_courses", { term: "all", fresh: true }];
+        await timeCall(client, spans, list);
+        samples.push({ name: "list_courses, past courses hidden", ...(await timeCall(client, spans, list)) });
+        unt.site.canvas = usual;
+        // Real lists don't switch back and forth, so let the server see the usual one again first.
+        await timeCall(client, spans, list);
+      }
     }
     const cpu = inspector && (await inspector.post("Profiler.stop")).profile;
     return { samples, cpu };

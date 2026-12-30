@@ -7,6 +7,8 @@ const MAX_PAGES = 20;
 // Canvas starts refusing requests when many are open at once, so the rest wait their turn.
 const PARALLEL = 10;
 const MAX_PLANNED = 40;
+// How long to go without asking again about a course that Canvas doesn't describe.
+const HIDDEN_MS = 60 * 60_000;
 const REQUEST_MS = 10_000;
 const RETRY_AFTER_MS = [1_000, 3_000];
 
@@ -154,7 +156,7 @@ function nextPage(link) {
   return match && apiUrl(match[1]);
 }
 
-function createApi(send) {
+function createApi(send, { hidden = new Map() } = {}) {
   const getAll = async (path) => {
     let url = apiUrl(path);
     const items = [];
@@ -172,7 +174,7 @@ function createApi(send) {
     if (truncated) throw new UntError("Canvas has more results than this tool can read.");
     return data;
   };
-  return { getAll, get };
+  return { getAll, get, hidden };
 }
 
 /**
@@ -187,8 +189,10 @@ export const canvas = (query, key) => ({
     const send = limited(http, fetchDirectly(http));
     // Canvas shows some courses to anyone, so an answer alone doesn't prove the session is still good.
     const check = checkSession(http, send);
+    if (!plans.has("hidden courses")) plans.set("hidden courses", new Map());
+    const hidden = plans.get("hidden courses");
     const plan = planned(send, plans.get(key));
-    const [session, result] = await Promise.allSettled([check, query(createApi(plan.send))]);
+    const [session, result] = await Promise.allSettled([check, query(createApi(plan.send, { hidden }))]);
     if (session.status === "rejected") throw session.reason;
     if (result.status === "rejected") throw result.reason;
     if (key) plans.set(key, [...plan.asked].slice(0, MAX_PLANNED));
@@ -217,19 +221,24 @@ export const canvas = (query, key) => ({
 
 /**
  * Lists courses with term and scores. Once a term ends, Canvas lists most courses
- * by id only, but still describes them when asked for one at a time.
+ * by id only, but still describes some of them when asked for one at a time. The others
+ * aren't asked about again for an hour. If one opens up, the list itself has its name.
  */
 export async function listCourses(api) {
   const include = "include[]=term&include[]=total_scores";
   const courses = await api.get(`${API}courses?${include}&state[]=available&state[]=completed&per_page=100`);
-  const unnamed = courses.filter((course) => !course.name);
+  const isHidden = ({ id }) => Date.now() - (api.hidden?.get(id) ?? -Infinity) < HIDDEN_MS;
+  const unnamed = courses.filter((course) => !course.name && !isHidden(course));
   const details = new Map();
   await Promise.all(
     unnamed.map(async ({ id }) => {
       try {
-        details.set(id, await api.get(`${API}courses/${id}?${include}`));
+        const course = await api.get(`${API}courses/${id}?${include}`);
+        details.set(id, course);
+        if (!course.name) api.hidden?.set(id, Date.now());
       } catch (error) {
         if (!(error instanceof CanvasRefused)) throw error;
+        api.hidden?.set(id, Date.now());
       }
     })
   );
