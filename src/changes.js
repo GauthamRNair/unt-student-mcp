@@ -1,4 +1,4 @@
-import { termWork } from "./coursework.js";
+import { breakNote, termWork } from "./coursework.js";
 import { toCentral } from "./dates.js";
 
 const DAY_MS = 86_400_000;
@@ -86,6 +86,7 @@ export function findChanges({ readAt, work, announcements }, saved, { days } = {
       ...changes,
       ...(notRead.length && { courses_not_read: notRead }),
       ...(first && { note: "This is the first check, so due dates that moved can only be noticed from now on." }),
+      ...breakNote(work),
     },
     // An answer from memory can be older than the last check.
     save: saved.checked_at > readAt ? saved : { checked_at: readAt, due_dates: dueDates, moves },

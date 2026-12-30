@@ -177,6 +177,12 @@ export async function listCourses(api) {
   return courses.map((course) => details.get(course.id) ?? course);
 }
 
+/** The name of the term that ended last, or null. */
+export function lastTerm(courses, now = Date.now()) {
+  const ended = courses.map(({ term }) => term).filter((term) => term?.name && Date.parse(term.end_at) < now);
+  return ended.sort((a, b) => Date.parse(b.end_at) - Date.parse(a.end_at))[0]?.name ?? null;
+}
+
 export function inTerm(term, wanted, now = Date.now()) {
   const name = wanted.trim().toLowerCase();
   if (name === "all") return true;

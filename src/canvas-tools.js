@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canvas, inTerm, listCourses } from "./canvas.js";
+import { canvas, inTerm, lastTerm, listCourses } from "./canvas.js";
 import { toCentral } from "./dates.js";
 import { fresh, replyWithRecent } from "./reply.js";
 
@@ -25,7 +25,7 @@ export function registerCanvasTools(server, recent, signInNote) {
   tool(
     "list_courses",
     "List courses",
-    "The user's Canvas courses with current and final scores in percent. If none match, lists the terms that have courses.",
+    "The user's Canvas courses with current and final scores in percent. Between terms, 'current' gives the term that ended last and says so. If none match, lists the terms that have courses.",
     {
       term: z
         .string()
@@ -34,7 +34,9 @@ export function registerCanvasTools(server, recent, signInNote) {
     },
     async (api, { term }) => {
       const all = await listCourses(api);
-      const matches = all.filter((course) => inTerm(course.term, term));
+      let matches = all.filter((course) => inTerm(course.term, term));
+      const last = !matches.length && term.trim().toLowerCase() === "current" ? lastTerm(all) : null;
+      if (last) matches = all.filter((course) => course.term?.name === last);
       if (!matches.length) {
         return { courses: [], available_terms: [...new Set(all.map((c) => c.term?.name).filter(Boolean))] };
       }
@@ -50,7 +52,7 @@ export function registerCanvasTools(server, recent, signInNote) {
           final_score: enrollment?.computed_final_score ?? null,
         };
       });
-      return { courses };
+      return last ? { note: `No term is running right now, so these are from ${last}.`, courses } : { courses };
     }
   );
 

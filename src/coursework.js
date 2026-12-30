@@ -2,6 +2,9 @@ import { CanvasRefused, inBatches, inTerm } from "./canvas.js";
 import { toCentral } from "./dates.js";
 
 const DAY_MS = 86_400_000;
+/** Tells an empty answer during a break apart from one with nothing to do. */
+export const breakNote = (work) =>
+  work.length ? {} : { note: "Canvas shows no courses in a term that is running right now, so there was nothing to check." };
 
 /** Every assignment in the courses the user is taking this term. */
 export async function termWork(api) {
@@ -66,7 +69,7 @@ export function whatsDue(work, corrections, { days, now = Date.now() }) {
     return { id, code, name, note, undated, ...(assignments === null && { problem: "Canvas doesn't let this account see the assignments." }) };
   });
   const byDate = (a, b) => Date.parse(a.due_at) - Date.parse(b.due_at);
-  return { until: toCentral(new Date(until).toISOString()), due: due.sort(byDate), missing: missing.sort(byDate), ignored, courses };
+  return { until: toCentral(new Date(until).toISOString()), due: due.sort(byDate), missing: missing.sort(byDate), ignored, courses, ...breakNote(work) };
 }
 
 const without = (list = [], id) => list.filter((item) => (item.id ?? item) !== id);

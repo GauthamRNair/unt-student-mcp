@@ -81,6 +81,20 @@ test("between terms, list_courses names the terms it does have", async (t) => {
   assert.deepEqual(result, { courses: [], available_terms: ["Fall 2029"] });
 });
 
+test("between terms, list_courses falls back to the term that ended last", async (t) => {
+  const term = (name, end_at) => ({ name, start_at: "2020-01-01T00:00:00Z", end_at });
+  const responses = [["/api/v1/courses", [
+    { id: 1, name: "Older", term: term("Spring 2021", "2021-05-10T00:00:00Z") },
+    { id: 2, name: "Newer", term: term("Fall 2021", "2021-12-10T00:00:00Z") },
+    { id: 3, name: "Next", term: { name: "Spring 2100", start_at: "2100-01-10T00:00:00Z", end_at: "2100-05-10T00:00:00Z" } },
+  ]]];
+  const { result } = await call(t, "list_courses", {}, responses);
+  assert.deepEqual(result.courses.map((course) => course.name), ["Newer"]);
+  assert.match(result.note, /No term is running right now, so these are from Fall 2021/);
+  const { result: named } = await call(t, "list_courses", { term: "Winter" }, responses);
+  assert.deepEqual(named.courses, []);
+});
+
 test("courses without grades have null scores", async (t) => {
   const responses = [["/api/v1/courses", [{ id: 1, name: "Examples", enrollments: [{ type: "student" }] }]]];
   const { result } = await call(t, "list_courses", { term: "all" }, responses);
