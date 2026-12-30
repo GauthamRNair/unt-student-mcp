@@ -68,7 +68,7 @@ test("an account without a statement and an unknown page are reported", async (t
   await assert.rejects(session.read(mealPlanHistory(period)), /HTTP 500/);
 });
 
-test("later reads need no browser and request everything at once", async (t) => {
+test("later reads need no browser and request only the statements", async (t) => {
   const { session, unt } = setup(t);
   const read = () => session.read(mealPlanHistory(period));
   const first = await read();
@@ -77,8 +77,9 @@ test("later reads need no browser and request everything at once", async (t) => 
   const start = Date.now();
   const direct = unt.direct.length;
   assert.deepEqual(await read(), first);
-  assert.ok(Date.now() - start < 1_000, "three steps of 400 ms ran one after another");
-  assert.equal(unt.direct.length - direct, 4);
+  assert.ok(Date.now() - start < 750, "steps of 400 ms ran one after another");
+  assert.equal(unt.direct.length - direct, 2);
+  assert.ok(unt.direct.slice(direct).every((path) => path.startsWith("/statementdetail.php")));
 });
 
 test("a statement that doesn't add up without a browser is read again in the browser", async (t) => {
