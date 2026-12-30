@@ -93,7 +93,7 @@
     "keep_canvas_sign_in": {
       "type": "boolean",
       "title": "Stay signed in to Canvas (Windows)",
-      "description": "Saves the Canvas session on this computer, encrypted for your Windows account, so quitting the app doesn't end it. Canvas still decides how long it lasts. Your password is never saved.",
+      "description": "Saves the Canvas session on this computer, encrypted for your Windows account, so quitting the app doesn't end it. Canvas still decides how long it lasts. Your password isn't part of it.",
       "default": false,
       "required": false
     }
