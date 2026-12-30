@@ -54,24 +54,23 @@ const close = (target) =>
 /**
  * Reads pages from UNT sites with the student's own browser session.
  *
- * Reading never opens a window. If a site wants a sign-in, a saved login is used in a
- * hidden browser. Without one, the read fails and says how to sign in. Only signIn opens
- * a window, where the student signs in by hand. Cookies are held in memory only, so
- * quitting the MCP client ends the session.
+ * Reading never opens a window. If a site wants a sign-in, a saved login is used out of
+ * sight. Without one, the read fails and says how to sign in. Only signIn opens a window,
+ * where the student signs in by hand. Cookies are held in memory, so quitting the MCP
+ * client ends the session, unless a SavedSignIn keeps the one for Canvas.
  *
- * A source is { name, site, url, createReader, reopen, readDirectly, checkDirect }.
- * `site` is what the sign_in tool calls it.
- * createReader returns a function that is called with the page until it returns a
- * value. With `reopen`, later reads start from the page that was read last, not from
- * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
- * leave it to the browser. With `checkDirect`, it has to match the browser first.
- * findAddress can give the address to read directly, if it isn't the page's own.
- * A sign-in starts at signInUrl, if there is one. passOver names a page
- * that isn't needed on the way, and the address to open instead.
- * With signInDirectly, a saved login is first tried without a browser. If a site turns out
- * to need one, the browser takes over with the same cookies.
- * `login` says where a saved login may be used. Without it, the student always signs in by hand.
- * Canvas signs in at Microsoft, with a login of its own.
+ * A source describes one kind of read:
+ *   name, url        what messages call the site, and the page to read
+ *   site             what the sign_in tool calls it
+ *   createReader     returns a function that is called with the page until it returns a value
+ *   reopen           later reads start from the page that was read last, not from `url`
+ *   readDirectly     reads the site without a browser. Throws SignInRequired to leave it to the browser
+ *   checkDirect      readDirectly has to match the browser once before it is used
+ *   findAddress      gives the address to read directly, if it isn't the page's own
+ *   signInUrl        where a sign-in starts, if not at `url`
+ *   passOver         a page that isn't needed on the way, and the address to open instead
+ *   signInDirectly   tries a saved login without a browser first. The browser can take over with the same cookies
+ *   login            where a saved login may be used. Without it, the student always signs in by hand
  */
 export class Session {
   #cookies;
