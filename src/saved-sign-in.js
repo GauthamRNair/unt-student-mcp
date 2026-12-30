@@ -1,31 +1,18 @@
-import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { powershell } from "./powershell.js";
 import { dataFolder } from "./store.js";
 
-// Windows encrypts the text with a key that belongs to the user's Windows account. The text goes
-// through stdin and stdout, so it never shows up in the list of running programs.
-const convert = (method) => `
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Security
+// Windows encrypts the text with a key that belongs to the user's Windows account.
+async function run(method, input) {
+  const output = await powershell(
+    `Add-Type -AssemblyName System.Security
 $bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())
-[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($bytes, $null, 'CurrentUser'))`;
-
-function run(method, input) {
-  const script = Buffer.from(convert(method), "utf16le").toString("base64");
-  return new Promise((resolve, reject) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", script], {
-      windowsHide: true,
-      timeout: 15_000,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    let output = "";
-    child.stdout.on("data", (part) => (output += part));
-    child.on("error", reject);
-    child.on("close", (code) => (code === 0 && output.trim() ? resolve(output.trim()) : reject(new Error(`${method} failed`))));
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
+[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($bytes, $null, 'CurrentUser'))`,
+    { input }
+  );
+  if (!output) throw new Error(`${method} failed.`);
+  return output;
 }
 
 /** Encrypts text for the current Windows user. */
