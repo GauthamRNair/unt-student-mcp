@@ -95,7 +95,7 @@ export function registerCanvasTools(server, recent, signInNote) {
     "Grading categories, weights and drop rules for one Canvas course.",
     { course_id: courseId },
     async (api, { course_id }) =>
-      (await api.get(`/api/v1/courses/${course_id}/assignment_groups?per_page=100`)).map((group) => ({
+      (await api.getList(`/api/v1/courses/${course_id}/assignment_groups?per_page=100`)).map((group) => ({
         id: group.id,
         name: group.name,
         weight: group.group_weight,
@@ -109,7 +109,7 @@ export function registerCanvasTools(server, recent, signInNote) {
     "The user's Canvas to-do list: upcoming work that has not been submitted. Times are in US Central.",
     {},
     async (api) =>
-      (await api.get("/api/v1/users/self/todo?per_page=100")).map((item) => {
+      (await api.getList("/api/v1/users/self/todo?per_page=100")).map((item) => {
         const work = item.assignment ?? item.quiz;
         return {
           type: item.type,
@@ -138,7 +138,7 @@ export function registerCanvasTools(server, recent, signInNote) {
         per_page: "50",
       });
       course_ids.forEach((id) => query.append("context_codes[]", `course_${id}`));
-      return (await api.get(`/api/v1/announcements?${query}`)).map((announcement) => ({
+      return (await api.getList(`/api/v1/announcements?${query}`)).map((announcement) => ({
         course_id: Number(announcement.context_code.replace("course_", "")),
         title: announcement.title,
         posted_at: toCentral(announcement.posted_at),

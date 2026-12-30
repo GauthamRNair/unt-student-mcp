@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
+import { openPage, whyUnreachable } from "./open.js";
 
 const POLL_MS = 500;
 const HIDDEN_POLL_MS = 100;
@@ -11,9 +12,7 @@ const CLOSE_MS = 5_000;
 // A blank page normally opens within a second or two.
 const BLANK_PAGE_MS = 10_000;
 
-const UNREACHABLE = /ERR_(ABORTED|INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
-const FAILED_FAST = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|EMPTY_RESPONSE|SOCKET)/;
-const PAGE_REPLACED = /context was destroyed|another navigation|ERR_ABORTED/;
+const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
 
@@ -256,9 +255,8 @@ export class Session {
       if (!headless && page.isClosed()) {
         throw new UntError("The sign-in window was closed before sign-in finished.");
       }
-      if (UNREACHABLE.test(error.message)) {
-        throw new UntError(`Could not reach ${source.name}. Check the internet connection and try again.`);
-      }
+      const reason = whyUnreachable(error.message);
+      if (reason) throw new UntError(`Could not reach ${source.name}: ${reason}. Check the internet connection and try again.`);
       throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
     } finally {
       clearTimeout(limit);
@@ -394,12 +392,10 @@ export class Session {
   }
 
   async #open(page, source, address) {
-    const timeout = this.#options.loadTimeout;
-    const open = () => page.goto(address, { waitUntil: "domcontentloaded", timeout });
-    // After a timeout the page is still loading, and opening it again would cancel both.
-    const response = await open().catch((error) => {
-      if (page.isClosed() || !FAILED_FAST.test(error.message)) throw error;
-      return open();
+    const response = await openPage(page, address, { timeout: this.#options.loadTimeout }).catch((error) => {
+      // A page that sends the browser on before it has loaded isn't a problem. The reader takes it from there.
+      if (PAGE_REPLACED.test(error.message) && page.url().startsWith("https:")) return null;
+      throw error;
     });
     if (response?.status() >= 500) {
       throw new UntError(`${source.name} is having problems (HTTP ${response.status()}). Try again later.`);

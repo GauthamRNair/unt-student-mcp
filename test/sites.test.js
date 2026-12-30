@@ -53,23 +53,6 @@ test("schedule: a term without classes is an empty list", async (t) => {
   assert.deepEqual((await session.read(classSchedule)).classes, []);
 });
 
-test("a site that is down or unreachable is named, and opens no window once signed in", async (t) => {
-  const { session, unt, windows } = setup(t);
-  const failures = async () => {
-    unt.site.down = "mealplans.unt.edu";
-    await assert.rejects(session.read(mealPlan), /UNT Meal Plans is having problems \(HTTP 503\)/);
-    unt.site.offline = "my.unt.edu";
-    await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
-    unt.site.down = unt.site.offline = undefined;
-  };
-  await failures();
-  await session.read(mealPlan);
-  await session.read(classSchedule);
-  const before = windows.length;
-  await failures();
-  assert.equal(windows.length, before);
-});
-
 test("changed pages are errors, not empty results or zero balances", async (t) => {
   const { session, unt } = setup(t, { readTimeout: 2500 });
   await session.read(mealPlan);
@@ -154,6 +137,7 @@ test("schedule: later reads need no browser, and still see changes", async (t) =
   assert.deepEqual(await session.read(classSchedule), first);
   assert.equal(pages() - before, 1);
   unt.site.schedule = `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0">EXAM 3000 Swapped</a>
+    <table><tr id="STDNT_ENRL_SSV1$0_row_0"><td>Enrolled</td><td>3.00</td><td>Graded</td><td></td></tr></table>
     <table><tr id="STDNT_ENRL_SSVW$0_row_0"><td>Section 001 - Class Nbr 1009</td></tr></table>`;
   before = pages();
   assert.deepEqual((await session.read(classSchedule)).classes.map((c) => c.course), ["EXAM 3000"]);

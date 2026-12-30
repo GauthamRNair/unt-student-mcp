@@ -89,12 +89,13 @@ export function createServer(session, { canvas = true, stores } = {}) {
     ({ fresh }) =>
       replyWithRecent(
         () => recent.read("get_class_schedule", classSchedule, { fresh }),
-        ({ term, classes, notices }) => {
+        ({ term, classes, notices, problem }) => {
           const listed = new Set(classes.flatMap((c) => c.sections.map((s) => s.class_number)));
           return {
             term,
             total_units: classes.some((c) => c.units === null) ? null : classes.reduce((total, c) => total + c.units, 0),
             classes,
+            ...(problem && { problem }),
             // myUNT can announce that a class was removed while still listing it.
             notices: notices.map((n) => ({ ...n, still_on_schedule: listed.has(n.class_number) })),
           };

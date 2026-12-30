@@ -28,6 +28,16 @@ test("canvas: outages and rate limits are retried, then explained, without a sig
   assert.equal(windows.length, 1);
 });
 
+test("canvas: an answer that isn't a list is an error, not an empty list", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(canvas(async () => true));
+  unt.site.canvas = { "/api/v1/courses": json({ message: "Something new" }) };
+  await assert.rejects(session.read(canvas(listCourses)), /unexpected answer for \/api\/v1\/courses\./);
+  // A list that stops halfway isn't used either.
+  unt.site.canvas = { "/api/v1/courses": json([{ id: 10, name: "Examples" }], { next: "/api/v1/courses?page=2" }), "/api/v1/courses?page=2": json({}, { status: 500 }) };
+  await assert.rejects(session.read(canvas(listCourses)), /having problems \(HTTP 500\)/);
+});
+
 test("canvas: repeat reads need no browser", async (t) => {
   let started = 0;
   const { session, unt, windows } = setup(t, { onStart: () => (started += 1) });
