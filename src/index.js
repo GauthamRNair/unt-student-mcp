@@ -6,6 +6,7 @@ import { SavedSignIn } from "./saved-sign-in.js";
 import { savedCanvasLogin, SavedLogin } from "./saved-login.js";
 import { Session } from "./session.js";
 import { stopWithClient } from "./shutdown.js";
+import { Updates } from "./updates.js";
 
 const HELP = `unt-student-mcp ${version}
 
@@ -19,8 +20,9 @@ An MCP server, normally started by an MCP client over stdio.
   --help               show this message
 
 Environment variables:
-  UNT_CANVAS=false   leave out the Canvas tools
-  UNT_BROWSER=PATH   use this Chrome, Edge or Chromium`;
+  UNT_CANVAS=false         leave out the Canvas tools
+  UNT_UPDATE_CHECK=false   don't ask GitHub if there is a new version
+  UNT_BROWSER=PATH         use this Chrome, Edge or Chromium`;
 
 const [flag] = process.argv.slice(2);
 const LOGIN_FLAGS = ["--save-login", "--save-canvas-login", "--forget-login"];
@@ -71,7 +73,8 @@ if (flag === "--help") {
     canvasLogin: process.platform === "win32" ? savedCanvasLogin() : null,
   });
   stopWithClient(session);
-  // Someone who turned Canvas off must not get it because of how they wrote it.
-  const canvas = !/^\s*(false|0|off|no)\s*$/i.test(process.env.UNT_CANVAS ?? "");
-  await createServer(session, { canvas }).connect(new StdioServerTransport());
+  // Someone who turned a thing off must not get it because of how they wrote it.
+  const isOn = (setting) => !/^\s*(false|0|off|no)\s*$/i.test(process.env[setting] ?? "");
+  const updates = isOn("UNT_UPDATE_CHECK") ? new Updates(version, { extension: process.env.UNT_EXTENSION === "true" }) : null;
+  await createServer(session, { canvas: isOn("UNT_CANVAS"), updates }).connect(new StdioServerTransport());
 }
