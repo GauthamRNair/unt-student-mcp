@@ -152,3 +152,19 @@ test("canvas: a web page in place of data is left to the browser", async (t) => 
   assert.deepEqual((await session.read(canvas((api) => api.get("/api/v1/odd")))).result, { fine: true });
   assert.equal(asked, 2);
 });
+
+test("schedule: a list that is still filling in is not taken as complete", async (t) => {
+  const { session, unt } = setup(t);
+  const row = (n) => `<a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$${n}">EXAM ${n}000 Example</a>
+    <table><tr id="STDNT_ENRL_SSVW$${n}_row_${n}"><td>Section 001 - Class Nbr 100${n}</td></tr></table>`;
+  // Classes appear one at a time, 300 ms apart.
+  const filling = (count) => `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span><div id="list"></div><script>
+    const rows = ${JSON.stringify(Array.from({ length: count }, (_, n) => row(n)))};
+    const add = () => { if (rows.length) { list.insertAdjacentHTML("beforeend", rows.shift()); setTimeout(add, 300); } };
+    add();</script>`;
+  unt.site.schedule = filling(3);
+  assert.equal((await session.read(classSchedule)).classes.length, 3);
+  assert.equal((await session.read(classSchedule)).classes.length, 3);
+  unt.site.schedule = filling(2);
+  assert.equal((await session.read(classSchedule)).classes.length, 2);
+});

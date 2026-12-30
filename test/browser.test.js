@@ -86,7 +86,11 @@ test("repeat reads share one hidden browser, and signing out closes it", async (
   const { session, windows, hidden, accounts } = await signedIn(t);
   for (let i = 0; i < 3; i++) assert.deepEqual(await session.read(mealPlan), accounts);
   assert.equal(hidden.length, 1);
-  assert.equal(hidden[0].browser.contexts().length, 0);
+  // Only the blank page for the next read is left.
+  const contexts = () => hidden[0].browser.contexts();
+  for (let i = 0; i < 50 && !contexts().length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(contexts().length, 1);
+  assert.deepEqual(await contexts()[0].cookies(), []);
   assert.equal(hidden[0].closed, false);
   await session.signOut();
   assert.equal(hidden[0].closed, true);
@@ -106,6 +110,9 @@ test("a kept browser that stops responding is replaced without a new sign-in", a
   const { session, windows, hidden, accounts } = await signedIn(t, { blankPageTimeout: 4000 });
   await session.read(mealPlan);
   hidden[0].browser.newContext = never;
+  // This read uses the page that was already open, and the next one gets stuck.
+  await session.read(mealPlan);
+  assert.equal(hidden.length, 1);
   assert.deepEqual(await session.read(mealPlan), accounts);
   assert.equal(hidden.length, 2);
   assert.equal(hidden[0].closed, true);
