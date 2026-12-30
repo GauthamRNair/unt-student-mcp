@@ -14,8 +14,11 @@ const DUO = "https://example.duosecurity.com/prompt";
 const MYUNT = "https://my.unt.edu";
 const CANVAS = "https://unt.instructure.com";
 const CANVAS_LOGIN = "https://example.iad.login.instructure.com/";
-const CANVAS_SSO = "https://sso.canvaslms.com/SAML2/Login";
+const CANVAS_BROKER = "https://sso.canvaslms.com";
+const CANVAS_SSO = `${CANVAS_BROKER}/SAML2/Login`;
 const MICROSOFT = "https://login.microsoftonline.com/example/saml2";
+const IDENTITY = "https://111a296d-3e92-44b1-9d7e-e70456b79a40.iad.login.instructure.com";
+const AUTHORIZE = `${IDENTITY}/am/oauth2/alpha/authorize?org_id=1&authentication_provider=2`;
 
 const transaction = (when, description, amount) => `
   <tr><td class="jsa_month">${when}</td><td class="jsa_desc">${description}</td>
@@ -156,6 +159,13 @@ const stayPage = '<form method="post"><div id="KmsiDescription">Stay signed in?<
 const verifyPage = '<form method="post"><div id="idDiv_SAOTCAS_Title">Approve sign in request</div><input type="hidden" name="stay" value="1"><button>Approve</button></form>';
 const accountsPage = (email) => `<div id="tilesHolder"><div data-test-id="${email}" onclick="location.search = '?email'">${email}</div><div id="otherTile" data-test-id="otherTile" onclick="location.search = '?email'">Other</div></div>`;
 
+// Without a browser, the script that draws Microsoft's pages doesn't run, so only its data counts.
+const microsoftData = (pgid, more) =>
+  page(`<script>//<![CDATA[
+$Config=${JSON.stringify({ pgid, sFT: "flow", sCtx: "context", canary: "canary", sessionId: "id", urlPost: "/example/login", ...more })};
+//]]></script>`);
+const samlForm = (action) => page(`<form method="POST" name="hiddenform" action="${action}"><input type="hidden" name="SAMLResponse" value="x" /><input type="hidden" name="RelayState" value="y" /></form>`);
+
 export const json = (body, { status = 200, next } = {}) => ({
   status,
   contentType: "application/json",
@@ -195,6 +205,9 @@ const assertion = page(`
  *   slow       milliseconds before each page answers, or a function that gives them for a host and path
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
  *   microsoft  "verify", "stay" or "accounts" for that extra step at Microsoft
+ *   remembered  Microsoft doesn't want the password again
+ *   microsoftPost  where Microsoft's page sends the login without a browser
+ *   journey    what Canvas's login service calls its login
  *   classesLeadHome  whether the class page leads back to the page after a login
  *   home       HTML of the page a myUNT login leads to
  *   mealPlan   HTML to show in place of the balances
@@ -210,6 +223,41 @@ export function fakeUnt(site = {}) {
   const logins = [];
   let justSignedIn = false;
 
+  // Canvas's login as it looks to plain requests, with the steps that scripts take in a browser.
+  const canvasWithoutBrowser = (url, { submitted, sent, body, password }) => {
+    if (url.href === `${CANVAS}/login/oauth2/callback?code=c%2B1&state=s`) {
+      if (site.loop) return redirect(`${CANVAS}/login`);
+      const target = encodeURIComponent(`${CANVAS}/?login_success=1`);
+      return { ...redirect(`${CANVAS_BROKER}/delegated_auth_pass_through?target=${target}`), headers: { "set-cookie": "canvas=1; Path=/; Secure" } };
+    }
+    if (url.href === `${CANVAS}/login`) return redirect(`${CANVAS}/login/saml`);
+    if (url.href === `${CANVAS}/login/saml`) return submitted ? samlForm(`${IDENTITY}/am/AuthConsumer`) : redirect(AUTHORIZE);
+    if (url.origin === IDENTITY) {
+      const journey = site.journey ?? "inst-meta-login-v2_20";
+      if (url.href === AUTHORIZE) return redirect(`${IDENTITY}/?goto=${encodeURIComponent(AUTHORIZE)}&realm=/alpha`);
+      if (url.pathname === "/am/AuthConsumer") return redirect(`${IDENTITY}/?goto=${encodeURIComponent(AUTHORIZE)}&realm=/alpha&responsekey=key`);
+      if (url.pathname === "/am/oauth2/authorize") return redirect(`${CANVAS_BROKER}/login/oauth2/callback?code=c%2B1&state=s&iss=x`);
+      if (url.pathname === "/") return page('<script type="module" src="./assets/index.js"></script>');
+      if (url.pathname === "/assets/index.js") return { contentType: "text/javascript", body: `const name="${journey}";` };
+      if (url.searchParams.get("authIndexValue") !== journey) return { contentType: "text/plain", status: 400, body: "Unauthorized authIndexValue" };
+      if (url.searchParams.get("responsekey") === "key") {
+        const known = JSON.parse(body).authId === "step";
+        return { contentType: "application/json", body: JSON.stringify(known ? { tokenId: "x", successUrl: `${IDENTITY}/am/oauth2/authorize` } : {}) };
+      }
+      const output = [{ name: "redirectUrl", value: CANVAS_SSO }, { name: "redirectMethod", value: "GET" }];
+      return { contentType: "application/json", body: JSON.stringify({ authId: "step", callbacks: [{ type: "RedirectCallback", output }] }) };
+    }
+    if (url.origin !== new URL(MICROSOFT).origin) return null;
+    const done = samlForm(`${CANVAS}:443/login/saml`);
+    if (url.pathname === "/kmsi") return sent.get("LoginOptions") === "1" && sent.get("flowToken") === "flow" ? done : page("Error");
+    if (site.remembered) return done;
+    if (!submitted) return microsoftData("ConvergedSignIn", { sErrorCode: "50058", ...(site.microsoftPost && { urlPost: site.microsoftPost }) });
+    if (password === "wrong") return microsoftData("ConvergedSignIn", { sErrorCode: "50126" });
+    if (sent.get("ctx") !== "context" || sent.get("canary") !== "canary") return page("Error");
+    if (site.microsoft === "verify") return microsoftData("ConvergedTFA");
+    return site.microsoft === "stay" ? microsoftData("KmsiInterrupt", { urlPost: "/kmsi" }) : done;
+  };
+
   const delay = async (host, path) => {
     const wait = typeof site.slow === "function" ? site.slow(host, path) : site.slow;
     if (wait) await sleep(wait);
@@ -222,6 +270,14 @@ export function fakeUnt(site = {}) {
     const sent = new URLSearchParams(request.postData() ?? "");
     const password = sent.get("password") ?? sent.get("j_password") ?? sent.get("pwd") ?? sent.get("passwd");
     if (submitted && password !== null) logins.push({ host: url.host, password, ...(sent.has("loginfmt") && { email: sent.get("loginfmt") }) });
+    if (request.headers()["x-site"]) {
+      const body = request.postData() ?? "";
+      const response = canvasWithoutBrowser(url, { submitted, sent, body, password });
+      if (response) {
+        if (submitted && password !== null && password !== "wrong") site.expired = false;
+        return response;
+      }
+    }
     if (submitted && password === "wrong") {
       const form = { [MYUNT]: myuntForm, [new URL(SSO).origin]: ssoForm }[url.origin];
       return page(form ? `Wrong password. ${form}` : microsoftPage("Wrong password."));

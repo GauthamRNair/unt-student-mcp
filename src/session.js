@@ -321,8 +321,15 @@ export class Session {
   // that the connection did. The password is sent once. The browser may use it again only if it
   // hasn't been sent or was accepted.
   async #signInDirectly(source, { signIn, saved }) {
-    const login = await saved.load();
-    if (!login) throw this.#needsStudent(source);
+    // Reading the saved login can take seconds, so the way to the login page starts in the meantime.
+    const loading = saved.load();
+    let missing = false;
+    const login = async () => {
+      const found = await loading;
+      missing = !found;
+      if (missing || signIn.cancelled) throw new Error("no login");
+      return found;
+    };
     let state = "unused";
     const became = (what, tell) => async () => {
       state = what;
@@ -336,7 +343,7 @@ export class Session {
       signIn.http = http;
       if (signIn.cancelled) throw new Error("stopped");
       address = await source.signInDirectly(http, {
-        ...login,
+        login,
         sending: became("sent", saved.trying),
         accepted: became("accepted", saved.accepted),
         rejected: became("rejected", saved.rejected),
@@ -347,6 +354,7 @@ export class Session {
       if (state === "accepted") {
         this.#cookies = cookies;
         signIn.accepted = true;
+        if (this.#isSaved(source)) this.#options.saved.save(cookies.cookies, { now: true });
       }
     } catch {
       // The browser finds out what is wrong, and can explain it. This error could quote the cookies.
@@ -355,6 +363,7 @@ export class Session {
       await http?.dispose().catch(() => {});
     }
     if (signIn.cancelled) throw new UntError("The sign-in was stopped.");
+    if (missing) throw this.#needsStudent(source);
     if (state === "asked again") throw loopOf(source);
     if (state === "sent" || state === "rejected") {
       throw this.#needsStudent(source, state === "sent" ? " The saved login was sent, but the site didn't answer as expected." : "");

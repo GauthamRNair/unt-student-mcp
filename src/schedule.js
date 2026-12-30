@@ -163,13 +163,14 @@ const LIST = `${HOME}/psc/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?P
  * Signs in with plain requests. The login page has one ordinary form. Resolves to the address of
  * the class list, or to null as soon as anything is different.
  */
-function signInDirectly(http, { user, password, sending, accepted, rejected }) {
+function signInDirectly(http, { login: savedLogin, sending, accepted, rejected }) {
   let sent = false;
   const next = async (page) => {
     const login = formWith(page, "userid");
     if (login) {
       if (sent) return void (await rejected());
       if (login !== formWith(page, "pwd") || targetOf(page, login).origin !== HOME) return null;
+      const { user, password } = await savedLogin();
       sent = true;
       await sending();
       // The page's own script fills in the time zone.
