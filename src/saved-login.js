@@ -148,6 +148,16 @@ export class SavedLogin {
 }
 
 /**
+ * Whether a new login page is showing after submitLogin. The page may be on its way to the next
+ * one, so both signs have to come from the same page.
+ */
+export const isAskedAgain = (page) =>
+  page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('input[type="password"]')];
+    return !document.documentElement.dataset.sent && boxes.some((box) => box.checkVisibility());
+  });
+
+/**
  * Fills in the login page and sends it, once. Resolves to false if this isn't the page that was
  * expected. Everything happens in one step inside the page, so it can't change to another site
  * halfway.

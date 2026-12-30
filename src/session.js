@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
-import { submitLogin } from "./saved-login.js";
+import { isAskedAgain, submitLogin } from "./saved-login.js";
 
 const POLL_MS = 500;
 const HIDDEN_POLL_MS = 100;
@@ -283,7 +283,11 @@ export class Session {
 
     try {
       const value = await this.#poll(page, source, { headless, login, deadline: Date.now() + timeout });
-      this.#cookies = await context.storageState();
+      // storageState opens another window for a moment, which would bring up the minimized one.
+      // Neither of the sites with a saved login needs more than its cookies.
+      this.#cookies = login
+        ? { cookies: await context.cookies(), origins: this.#cookies?.origins ?? [] }
+        : await context.storageState();
       if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
       this.#forgetHttp();
       const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
@@ -407,7 +411,7 @@ export class Session {
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
           if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
-          if (use === "sent" && !(await page.evaluate(() => document.documentElement.dataset.sent))) {
+          if (use === "sent" && (await isAskedAgain(page))) {
             use = "done";
             await saved.rejected();
             await show();
