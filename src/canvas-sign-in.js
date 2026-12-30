@@ -42,6 +42,8 @@ async function authenticate(http, { url, root }, step) {
     query.set("goto", goto.href);
     query.set("orgId", goto.searchParams.get("org_id") ?? "");
     query.set("authProviderId", goto.searchParams.get("authentication_provider") ?? "");
+    // Without this, the way to Microsoft leads through a much slower server.
+    query.set("targetDomain", goto.searchParams.get("target_domain") ?? "");
     query.set("authIndexType", "service");
     query.set("authIndexValue", journey);
     const headers = { ...HEADERS, "Content-Type": "application/json" };
@@ -67,6 +69,17 @@ async function findJourney(http, { url, root }) {
     if (name) return name;
   }
   return null;
+}
+
+// Two pages on Canvas's shared server only pass the visitor on to UNT's Canvas, and take seconds to do it.
+function skipBroker({ origin, pathname, searchParams }) {
+  if (origin !== BROKER) return null;
+  if (pathname === "/login/oauth2/callback") {
+    const kept = ["code", "state"].map((name) => [name, searchParams.get(name) ?? ""]);
+    return `${HOME}${pathname}?${new URLSearchParams(kept)}`;
+  }
+  const target = searchParams.get("target") ?? "";
+  return pathname === "/delegated_auth_pass_through" && target.startsWith(`${HOME}/`) ? target : null;
 }
 
 /**
@@ -139,5 +152,5 @@ export function signInDirectly(http, { user, password, sending, accepted, reject
   };
   // Anything else on the way, such as Duo, comes only after the password was right.
   const leaves = ({ host }) => (sent && host.endsWith(".duosecurity.com") ? accepted() : null);
-  return walk(http, `${HOME}/login/saml`, { origins: [HOME, IDENTITY, BROKER, MICROSOFT], next, leaves });
+  return walk(http, `${HOME}/login/saml`, { origins: [HOME, IDENTITY, BROKER, MICROSOFT], next, leaves, instead: skipBroker });
 }

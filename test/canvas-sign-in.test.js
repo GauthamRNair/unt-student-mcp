@@ -28,6 +28,7 @@ for (const microsoft of [undefined, "stay"]) {
     const { session, unt, browsers, open } = await withLogin(t, { site: { microsoft } });
     const { result } = await session.read(courses);
     assert.equal(browsers(), 0);
+    assert.ok(!unt.direct.some((address) => /oauth2\/callback.*iss=|pass_through/.test(address)), "it went the slow way");
     assert.deepEqual(unt.logins, [{ host: "login.microsoftonline.com", password: "secret-login", email: EMAIL }]);
     assert.ok(await open().load(), "it can be used again");
 

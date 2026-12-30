@@ -14,7 +14,8 @@ const DUO = "https://example.duosecurity.com/prompt";
 const MYUNT = "https://my.unt.edu";
 const CANVAS = "https://unt.instructure.com";
 const CANVAS_LOGIN = "https://example.iad.login.instructure.com/";
-const CANVAS_SSO = "https://sso.canvaslms.com/SAML2/Login";
+const CANVAS_BROKER = "https://sso.canvaslms.com";
+const CANVAS_SSO = `${CANVAS_BROKER}/SAML2/Login`;
 const MICROSOFT = "https://login.microsoftonline.com/example/saml2";
 const IDENTITY = "https://111a296d-3e92-44b1-9d7e-e70456b79a40.iad.login.instructure.com";
 const AUTHORIZE = `${IDENTITY}/am/oauth2/alpha/authorize?org_id=1&authentication_provider=2`;
@@ -224,18 +225,24 @@ export function fakeUnt(site = {}) {
 
   // Canvas's login as it looks to plain requests, with the steps that scripts take in a browser.
   const canvasWithoutBrowser = (url, { submitted, sent, body, password }) => {
+    if (url.href === `${CANVAS}/login/oauth2/callback?code=c%2B1&state=s`) {
+      if (site.loop) return redirect(`${CANVAS}/login`);
+      const target = encodeURIComponent(`${CANVAS}/?login_success=1`);
+      return { ...redirect(`${CANVAS_BROKER}/delegated_auth_pass_through?target=${target}`), headers: { "set-cookie": "canvas=1; Path=/; Secure" } };
+    }
     if (url.href === `${CANVAS}/login`) return redirect(`${CANVAS}/login/saml`);
     if (url.href === `${CANVAS}/login/saml`) return submitted ? samlForm(`${IDENTITY}/am/AuthConsumer`) : redirect(AUTHORIZE);
     if (url.origin === IDENTITY) {
       const journey = site.journey ?? "inst-meta-login-v2_20";
       if (url.href === AUTHORIZE) return redirect(`${IDENTITY}/?goto=${encodeURIComponent(AUTHORIZE)}&realm=/alpha`);
       if (url.pathname === "/am/AuthConsumer") return redirect(`${IDENTITY}/?goto=${encodeURIComponent(AUTHORIZE)}&realm=/alpha&responsekey=key`);
+      if (url.pathname === "/am/oauth2/authorize") return redirect(`${CANVAS_BROKER}/login/oauth2/callback?code=c%2B1&state=s&iss=x`);
       if (url.pathname === "/") return page('<script type="module" src="./assets/index.js"></script>');
       if (url.pathname === "/assets/index.js") return { contentType: "text/javascript", body: `const name="${journey}";` };
       if (url.searchParams.get("authIndexValue") !== journey) return { contentType: "text/plain", status: 400, body: "Unauthorized authIndexValue" };
       if (url.searchParams.get("responsekey") === "key") {
         const known = JSON.parse(body).authId === "step";
-        return { contentType: "application/json", body: JSON.stringify(known ? { tokenId: "x", successUrl: `${CANVAS}/login/callback` } : {}) };
+        return { contentType: "application/json", body: JSON.stringify(known ? { tokenId: "x", successUrl: `${IDENTITY}/am/oauth2/authorize` } : {}) };
       }
       const output = [{ name: "redirectUrl", value: CANVAS_SSO }, { name: "redirectMethod", value: "GET" }];
       return { contentType: "application/json", body: JSON.stringify({ authId: "step", callbacks: [{ type: "RedirectCallback", output }] }) };
