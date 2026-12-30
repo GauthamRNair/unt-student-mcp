@@ -28,7 +28,7 @@ export function registerCanvasTools(server, recent, signInNote) {
   tool(
     "list_courses",
     "List courses",
-    "The user's Canvas courses with current and final scores in percent. Between terms, 'current' gives the term that ended last and says so. If none match, lists the terms that have courses.",
+    "The user's Canvas courses with current and final scores in percent. Courses that Canvas has locked are only counted. Between terms, 'current' gives the term that ended last and says so. If none match, lists the terms that have courses.",
     {
       term: z
         .string()
@@ -36,12 +36,19 @@ export function registerCanvasTools(server, recent, signInNote) {
         .describe("'current', 'all', or part of a term name such as 'Fall 2026'"),
     },
     async (api, { term }) => {
-      const all = await listCourses(api);
+      const listed = await listCourses(api);
+      // Canvas gives nothing but an id for these.
+      const all = listed.filter((course) => course.name);
+      const count = listed.length - all.length;
+      const locked = count && {
+        locked_courses: count,
+        locked_note: "Canvas gives no name, term or scores for these, usually because the course has ended or hasn't started.",
+      };
       let matches = all.filter((course) => inTerm(course.term, term));
       const last = !matches.length && term.trim().toLowerCase() === "current" ? lastTerm(all) : null;
       if (last) matches = all.filter((course) => course.term?.name === last);
       if (!matches.length) {
-        return { courses: [], available_terms: [...new Set(all.map((c) => c.term?.name).filter(Boolean))] };
+        return { courses: [], available_terms: [...new Set(all.map((c) => c.term?.name).filter(Boolean))], ...locked };
       }
       const courses = matches.map((course) => {
         const enrollment = course.enrollments?.find((e) => e.type === "student");
@@ -55,7 +62,9 @@ export function registerCanvasTools(server, recent, signInNote) {
           final_score: enrollment?.computed_final_score ?? null,
         };
       });
-      return last ? { note: `No term is running right now, so these are from ${last}.`, courses } : { courses };
+      if (last) return { note: `No term is running right now, so these are from ${last}.`, courses };
+      // A question about the current term is answered without them.
+      return term.trim().toLowerCase() === "current" ? { courses } : { courses, ...locked };
     }
   );
 
