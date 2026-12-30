@@ -49,6 +49,8 @@ const isIncomplete = ({ balance, transactions }) =>
 export const mealPlan = {
   name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
+  // Where a saved login may be filled in, and the names of the fields there.
+  login: { origin: "https://sso.unt.edu", user: "j_username", password: "j_password", button: 'button[name="_eventId_proceed"]' },
   // The login page asks for the password every time, even during a session.
   reopen: true,
   checkDirect: true,

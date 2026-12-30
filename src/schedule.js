@@ -169,6 +169,7 @@ export const classSchedule = {
   url: CLASSES,
   // Signed-out visitors get a public version of the class page, which takes long and has no login form.
   signInUrl: LOGIN,
+  login: { origin: "https://my.unt.edu", user: "userid", password: "pwd", button: 'input[type="submit"]' },
   createReader,
   checkDirect: true,
   findAddress: async (page) => findListAddress(await page.content()) ?? CLASSES,

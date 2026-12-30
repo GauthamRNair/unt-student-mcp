@@ -1,14 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { launchBrowser, NO_RESPONSE } from "./browser.js";
+import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 import { openPage, whyUnreachable } from "./open.js";
+import { isAskedAgain, submitLogin } from "./saved-login.js";
 
 const POLL_MS = 500;
 const HIDDEN_POLL_MS = 100;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
+// How long a sign-in with a saved login may take before its window is shown.
+const SHOW_MS = 20_000;
 // A blank page normally opens within a second or two.
 const BLANK_PAGE_MS = 10_000;
 
@@ -42,6 +45,7 @@ const close = (target) =>
  * findAddress can give the address to read directly, if it isn't the page's own.
  * A sign-in window starts at signInUrl, if there is one. afterSignIn makes requests that
  * the site is slow to answer the first time, so that later reads don't wait for them.
+ * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  */
 export class Session {
   #cookies;
@@ -57,6 +61,8 @@ export class Session {
   #http = null;
   // What sources need to know to read faster next time, such as what a call requested. Emptied by signing out.
   #plans = new Map();
+  // Runs once, before the first read of the site whose sign-in is saved.
+  #restored = null;
   // The hidden browser, while it waits for the next read.
   #idle = null;
   #options;
@@ -70,6 +76,11 @@ export class Session {
         return request.newContext({ storageState, userAgent: "unt-student-mcp" });
       },
       prepare: async () => {},
+      // A SavedSignIn, if the student wants to stay signed in to Canvas after quitting.
+      saved: null,
+      // A SavedLogin, for the sites that end every session after a short time.
+      login: null,
+      showAfter: SHOW_MS,
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
       // Extra time to finish a read that has already started.
@@ -110,16 +121,25 @@ export class Session {
       if (!finished) {
         throw new SignInRequired(
           `A browser window is open for signing in to ${signIn.source.name}. ` +
-            "Ask the user to finish signing in there, then call this tool again."
+            "Ask the user to finish signing in there, then call this tool again." +
+            (signIn.source.login && this.#options.login ? this.#options.login.note : "")
         );
       }
       if (ours) return finished.value;
     }
   }
 
+  /** Ends every session, and deletes the saved sign-in. */
   async signOut() {
+    await this.close();
+    await this.#options.saved?.clear();
+  }
+
+  /** Closes everything that is open. A saved sign-in is kept for the next start. */
+  async close() {
     const signIn = this.#signIn;
     this.#takeIdle();
+    this.#restored = Promise.resolve();
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
     this.#forgetHttp();
@@ -142,6 +162,7 @@ export class Session {
 
   // Reads without a browser don't wait their turn, not even for a sign-in to another site.
   async #tryWithoutWindow(source, options) {
+    if (this.#isSaved(source)) await (this.#restored ??= this.#restore(source));
     const signingIn = this.#signIn?.source.name === source.name;
     if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
       await this.#following.get(source.name);
@@ -149,6 +170,21 @@ export class Session {
       if (result) return { result };
     }
     return this.#tryHidden(source, options);
+  }
+
+  #isSaved(source) {
+    return this.#options.saved?.host === hostOf(source.url);
+  }
+
+  // Whether the site still accepts the cookies shows in the first read, as with any session.
+  async #restore(source) {
+    if (!source.readDirectly || this.#signedIn.has(source.name)) return;
+    const cookies = await this.#options.saved.load();
+    if (!cookies || this.#signedIn.has(source.name)) return;
+    const { cookies: current = [], origins = [] } = this.#cookies ?? {};
+    this.#cookies = { cookies: [...current, ...cookies], origins };
+    this.#forgetHttp();
+    this.#signedIn.set(source.name, { address: source.url, reader: source.createReader, agreed: false });
   }
 
   // Resolves to null when a sign-in window is open, including one this call opened.
@@ -189,7 +225,10 @@ export class Session {
       ]);
       const cookies = await http.storageState();
       // The user may have signed out in the meantime.
-      if (this.#http === connection) this.#cookies = cookies;
+      if (this.#http === connection) {
+        this.#cookies = cookies;
+        if (this.#isSaved(source)) this.#options.saved.save(cookies.cookies);
+      }
       return this.#agrees(source, last, value) ? value : null;
     } catch (error) {
       if (error instanceof SignInRequired) return null;
@@ -257,7 +296,12 @@ export class Session {
   async #visit(source, { headless }) {
     const { readTimeout, signInTimeout, grace } = this.#options;
     const timeout = headless ? readTimeout : signInTimeout;
+    // Reading the saved login takes about a second, and so does starting the browser. Loading never fails.
+    const loading = !headless && source.login ? this.#options.login?.load() : null;
     const { browser, context, page } = await this.#openBrowser({ headless });
+    const login = await loading;
+    // Nothing needs the student yet, so the window stays out of the way.
+    if (login) await showWindow(page, false);
 
     let expired = false;
     // Closing the browser is the only way to stop a page that has frozen.
@@ -267,8 +311,13 @@ export class Session {
     }, timeout + grace);
 
     try {
-      const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
-      this.#cookies = await context.storageState();
+      const value = await this.#poll(page, source, { headless, login, deadline: Date.now() + timeout });
+      // storageState opens another window for a moment, which would bring up the minimized one.
+      // Neither of the sites with a saved login needs more than its cookies.
+      this.#cookies = login
+        ? { cookies: await context.cookies(), origins: this.#cookies?.origins ?? [] }
+        : await context.storageState();
+      if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
       this.#forgetHttp();
       const address = (await source.findAddress?.(page)) ?? page.url();
       // A source that has to match the browser is compared with its own last answer, not with
@@ -359,11 +408,19 @@ export class Session {
     throw new UntError(NO_RESPONSE);
   }
 
-  async #poll(page, source, { headless, deadline }) {
+  async #poll(page, source, { headless, login, deadline }) {
     const site = hostOf(source.url);
     const last = this.#signedIn.get(source.name);
     const read = source.createReader(last?.value, this.#plans);
     let awaySince = null;
+    const saved = this.#options.login;
+    // Goes from ready to sent and then done, because a saved login is only ever sent once.
+    let use = login ? "ready" : "done";
+    let hiddenUntil = login ? Date.now() + this.#options.showAfter : 0;
+    const show = async () => {
+      if (hiddenUntil) await showWindow(page, true);
+      hiddenUntil = 0;
+    };
     // Goes from start to asked, submitted, returned and away. Redirects alone can't
     // show a loop: Canvas passes through its own site on the way to the login page.
     let signIn = "start";
@@ -385,6 +442,11 @@ export class Session {
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
           if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
+          if (use === "sent" && (await isAskedAgain(page))) {
+            use = "done";
+            await saved.rejected();
+            await show();
+          }
           if (hostOf(page.url()) !== site) {
             if (signIn === "start") signIn = "asked";
             if (signIn === "away") {
@@ -395,20 +457,32 @@ export class Session {
               );
             }
           }
+          if (use === "ready" && new URL(page.url()).origin === source.login.origin) {
+            await saved.trying();
+            use = "sent";
+            if (!(await submitLogin(page, source.login, login))) {
+              use = "done";
+              await saved.accepted();
+              await show();
+            }
+          }
         }
         value = await read(page);
+        if (value && use === "sent") await saved.accepted();
       } catch (error) {
         // Redirects can replace the page while it is being read.
         if (error instanceof UntError || !PAGE_REPLACED.test(error.message)) throw error;
       }
       if (value) return value;
 
+      // Duo is for the student to answer.
+      if (hiddenUntil && (Date.now() > hiddenUntil || hostOf(page.url()).endsWith(".duosecurity.com"))) await show();
       if (hostOf(page.url()) === site) awaySince = null;
       else awaySince ??= Date.now();
       if (headless && awaySince && Date.now() - awaySince > REDIRECT_MS) {
         throw new SignInRequired(`${source.name} needs a sign-in.`);
       }
-      await page.waitForTimeout(headless ? HIDDEN_POLL_MS : POLL_MS);
+      await page.waitForTimeout(headless || hiddenUntil ? HIDDEN_POLL_MS : POLL_MS);
     }
 
     if (headless && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);
