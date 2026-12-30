@@ -2,6 +2,7 @@ import { toIso } from "./dates.js";
 import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
+import { openPage } from "./open.js";
 import { continueFront, rememberFront } from "./meal-plan-csv.js";
 
 const HOME = "https://mealplans.unt.edu";
@@ -42,6 +43,9 @@ export function readAccounts(html) {
   return accounts;
 }
 
+const isIncomplete = ({ balance, transactions }) =>
+  balance === null || transactions.some(({ when, amount }) => !when || amount === null);
+
 export const mealPlan = {
   name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
@@ -53,7 +57,7 @@ export const mealPlan = {
     if (continued) return continued;
     const html = await getPage(http, mealPlan.name, address);
     const accounts = readAccounts(html);
-    if (!accounts.length || accounts.every((account) => account.balance === null)) {
+    if (!accounts.length || accounts.some(isIncomplete)) {
       throw new SignInRequired("UNT Meal Plans needs a sign-in.");
     }
     rememberFront(plans, html, accounts);
@@ -72,12 +76,15 @@ export const mealPlan = {
         // Once the session ends, this page shows a login link in place of the balances.
         if (!openedLogin && (await page.locator('a[href*="login.php"]').count())) {
           openedLogin = true;
-          await page.goto(mealPlan.url, { waitUntil: "domcontentloaded" });
+          await openPage(page, mealPlan.url);
         }
         return null;
       }
       if (accounts.every((account) => account.balance === null)) {
         throw new UntError("UNT Meal Plans opened, but no balance could be found on the page. The page may have changed.");
+      }
+      if (accounts.some(isIncomplete)) {
+        return accounts.map((account) => (isIncomplete(account) ? { ...account, problem: "Part of this account could not be read. The page may have changed." } : account));
       }
       rememberFront(plans, html, accounts);
       return accounts;

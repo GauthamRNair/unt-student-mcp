@@ -9,7 +9,7 @@ export const breakNote = (work) =>
 
 /** The courses the user is taking this term. */
 export async function currentCourses(api) {
-  const courses = await api.get(
+  const courses = await api.getList(
     "/api/v1/courses?enrollment_state=active&enrollment_type=student&include[]=term&per_page=100"
   );
   return courses.filter((course) => inTerm(course.term, "current"));

@@ -80,7 +80,7 @@ test("an older reading never moves the last check back", () => {
 
 test("between terms nothing is asked about announcements", async () => {
   const asked = [];
-  const api = { get: async (path) => (asked.push(path), []) };
+  const api = { getList: async (path) => (asked.push(path), []) };
   assert.deepEqual((await activity(api)).announcements, []);
   assert.equal(asked.length, 1);
   const { changes } = findChanges({ readAt: START, work: [], announcements: [] }, {});

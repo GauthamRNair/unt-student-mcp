@@ -12,7 +12,7 @@ async function call(t, name, args, responses) {
     requested.push(path);
     return responses.find(([prefix]) => path.startsWith(prefix))[1];
   };
-  const api = { get, getAll: async (path) => ({ data: await get(path), truncated: false }) };
+  const api = { get, getList: get, getAll: async (path) => ({ data: await get(path), truncated: false }) };
   // Runs the tool's query directly, standing in for a signed-in Canvas page.
   const session = { read: async (source) => ({ result: await source.query(api) }) };
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
@@ -79,6 +79,14 @@ test("a course without grading categories still lists its assignments", async (t
     ["/api/v1/courses/10/assignments?", [{ id: 1, name: "Essay" }]],
   ]);
   assert.deepEqual(result.map((item) => [item.name, item.category]), [["Essay", null]]);
+});
+
+test("assignments that come without their submissions are read from the plain list", async (t) => {
+  const { result } = await call(t, "get_assignments", { course_id: 10 }, [
+    ["/api/v1/courses/10/assignment_groups", [{ id: 7, name: "Writing", assignments: [{ id: 1, name: "Essay", assignment_group_id: 7 }] }]],
+    ["/api/v1/courses/10/assignments?", [{ id: 1, name: "Essay", assignment_group_id: 7, submission: { score: 9, workflow_state: "graded" } }]],
+  ]);
+  assert.deepEqual(result.map((item) => [item.name, item.category, item.status]), [["Essay", "Writing", "graded"]]);
 });
 
 test("to-do items cover assignments and quizzes", async (t) => {
