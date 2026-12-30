@@ -1,21 +1,25 @@
 import { z } from "zod";
 import { canvas, inTerm, listCourses } from "./canvas.js";
 import { toCentral } from "./dates.js";
-import { reply } from "./reply.js";
+import { fresh, replyWithRecent } from "./reply.js";
 
 const courseId = z.number().int().positive().describe("Canvas course id, from list_courses");
 
-export function registerCanvasTools(server, session, signInNote) {
+export function registerCanvasTools(server, recent, signInNote) {
   const tool = (name, title, description, inputSchema, query) =>
     server.registerTool(
       name,
       {
         title,
         description: `${description} ${signInNote}`,
-        inputSchema,
+        inputSchema: { ...inputSchema, fresh },
         annotations: { readOnlyHint: true, openWorldHint: true },
       },
-      (args) => reply(async () => (await session.read(canvas((api) => query(api, args)))).result)
+      ({ fresh, ...args }) =>
+        replyWithRecent(
+          () => recent.read(`${name} ${JSON.stringify(args)}`, canvas((api) => query(api, args)), { fresh }),
+          ({ result }) => result
+        )
     );
 
   tool(

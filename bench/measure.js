@@ -168,7 +168,11 @@ export async function measure(root, { profile = false } = {}) {
       await inspector.post("Profiler.start");
     }
     for (let n = 0; n < REPEATS; n++) {
-      for (const tool of TOOLS) samples.push({ name: tool[0], ...(await timeCall(client, spans, tool)) });
+      for (const [name, args] of TOOLS) {
+        const live = await timeCall(client, spans, [name, { ...args, fresh: true }]);
+        const recent = await timeCall(client, spans, [name, args]);
+        samples.push({ name, ...live }, { name: `${name}, asked again`, ...recent });
+      }
     }
     const cpu = inspector && (await inspector.post("Profiler.stop")).profile;
     return { samples, cpu };

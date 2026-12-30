@@ -82,6 +82,8 @@ You will be asked again after you quit the app or when UNT ends the session.
 | `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
 | `sign_out` | Nothing. Forgets the current session |
 
+Asking the same thing again within 5 minutes uses the last answer, and says when it was read. If that answer is over a minute old, the server also reads the site again in the background for next time. Ask for the latest, and your assistant can set `fresh` to read the site right away.
+
 The server only reads. It can't submit work, send messages, change your classes or spend money. The schedule covers the term myUNT opens by default and leaves out waitlisted classes. Canvas times are converted to US Central, except in `canvas_get`, which returns them in UTC as Canvas does.
 
 ### Turning off Canvas
@@ -95,7 +97,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 ## Privacy
 
 - You type your password into UNT's page. The server doesn't read it or save it.
-- Session cookies are kept in memory and are gone when the app quits. The server saves no files of its own.
+- Session cookies and recent answers are kept in memory and are gone when the app quits. The server saves no files of its own.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
 UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.

@@ -72,7 +72,8 @@ export class Session {
     };
   }
 
-  async read(source) {
+  /** A background read never opens a sign-in window. It fails with SignInRequired instead. */
+  async read(source, { background = false } = {}) {
     const replyBy = Date.now() + this.#options.replyWithin;
     const inTime = (promise) =>
       Promise.race([
@@ -82,10 +83,11 @@ export class Session {
 
     for (;;) {
       this.#reportLoop(source);
-      const attempt = await inTime(this.#tryHidden(source));
+      const attempt = await inTime(this.#tryHidden(source, { background }));
       if (!attempt) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
       if (attempt.value) return attempt.value.result;
 
+      if (background) throw new SignInRequired(`${source.name} needs a sign-in.`);
       const signIn = this.#signIn;
       if (!signIn) continue;
       const ours = signIn.source === source;
@@ -124,12 +126,12 @@ export class Session {
   }
 
   // Resolves to null when a sign-in window is open, including one this call opened.
-  #tryHidden(source) {
+  #tryHidden(source, { background }) {
     const run = this.#queue.then(async () => {
       if (this.#signIn) return null;
       // There is no session to find yet, and looking for one can take a long time.
       if (!this.#signedIn.has(source.name)) {
-        this.#startSignIn(source);
+        if (!background) this.#startSignIn(source);
         return null;
       }
       try {
@@ -137,7 +139,7 @@ export class Session {
         return { result: direct || (await this.#visit(source, { headless: true })) };
       } catch (error) {
         if (!(error instanceof SignInRequired)) throw error;
-        this.#startSignIn(source);
+        if (!background) this.#startSignIn(source);
         return null;
       }
     });
