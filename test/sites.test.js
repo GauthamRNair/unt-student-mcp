@@ -107,3 +107,40 @@ test("schedule: a list that is still filling in is not taken as complete", async
   unt.site.schedule = filling(2);
   assert.equal((await session.read(classSchedule)).classes.length, 2);
 });
+
+test("meal plan: read without a browser once that gives the same as the browser", async (t) => {
+  const { session, unt, windows } = setup(t);
+  const plan = (balance) =>
+    `<h3 class="table-heading">Flex</h3><table><tr><td class="jsa_desc">Current Balance</td><td class="jsa_amount">$${balance}</td></tr></table>`;
+  const balance = async () => (await session.read(mealPlan))[0].balance;
+  unt.site.mealPlan = plan(10);
+  assert.equal(await balance(), 10);
+  // The first answer without a browser differs from the last one, so the browser checks it.
+  unt.site.mealPlan = plan(9);
+  let pages = unt.visited.length;
+  assert.equal(await balance(), 9);
+  assert.equal(unt.visited.length - pages, 2);
+  assert.equal(await balance(), 9);
+  // It has matched now, so later changes don't need a browser.
+  unt.site.mealPlan = plan(8);
+  pages = unt.visited.length;
+  assert.equal(await balance(), 8);
+  assert.equal(unt.visited.length - pages, 1);
+  assert.equal(windows.length, 1);
+});
+
+test("meal plan: a page that needs its scripts is always read in the browser", async (t) => {
+  const { session, unt } = setup(t);
+  unt.site.mealPlan = `<h3 class="table-heading">Flex</h3><table><tr><td class="jsa_desc">Current Balance</td><td class="jsa_amount" id="a">$0.00</td></tr></table>
+    <script>document.getElementById("a").textContent = "$7.00"</script>`;
+  for (let i = 0; i < 3; i++) assert.equal((await session.read(mealPlan))[0].balance, 7);
+});
+
+test("meal plan: a session that has ended leads to a new sign-in", async (t) => {
+  const { session, unt, windows } = setup(t);
+  const accounts = await session.read(mealPlan);
+  await session.read(mealPlan);
+  unt.site.expired = true;
+  assert.deepEqual(await session.read(mealPlan), accounts);
+  assert.equal(windows.length, 2);
+});

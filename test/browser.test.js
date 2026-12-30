@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchBrowser } from "../src/browser.js";
-import { mealPlan } from "../src/meal-plan.js";
+import { mealPlan as anyMealPlan } from "../src/meal-plan.js";
 import { Session } from "../src/session.js";
 import { fakeUnt } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
+
+// These tests are about the browser, so the meal plan is never read without one.
+const mealPlan = { ...anyMealPlan, readDirectly: undefined };
 
 const never = () => new Promise(() => {});
 

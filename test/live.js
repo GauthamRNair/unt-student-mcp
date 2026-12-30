@@ -31,8 +31,7 @@ const csvProbe = {
         const read = async (response) => new DOMParser().parseFromString(await response.text(), "text/html");
         const accountIn = (page) => /[?&]acct=(\w+)/.exec([...page.querySelectorAll('a[href*="acct="]')].map((a) => a.getAttribute("href")).join(" "))?.[1];
         const acct = accountIn(document) ?? accountIn(await read(await get("statementnew.php", { cid: "338" })));
-        if (!acct) return "no account link found";
-        const page = await read(await get("statementdetail.php", { cid: "338", acct, startdate, enddate }));
+        const page = await read(await get("statementdetail.php", { cid: "338", acct: acct ?? "4", startdate, enddate }));
         const control = [...page.querySelectorAll("a, button, input")].find((e) => /^csv$/i.test((e.textContent || e.value || "").trim()));
         if (!control) return "no CSV link found";
         const href = control.getAttribute("href") ?? "";

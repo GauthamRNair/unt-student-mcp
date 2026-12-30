@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { isDate, monthsBefore, toIso, today } from "../src/dates.js";
-import { mealPlanHistory, toHistory } from "../src/meal-plan-history.js";
+import { accountsIn, mealPlanHistory, toHistory } from "../src/meal-plan-history.js";
 import { createServer } from "../src/server.js";
 import { flexRows, statement } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
@@ -66,6 +66,49 @@ test("an account without a statement and an unknown page are reported", async (t
   assert.match(note, /2 balances, but only 1/);
   unt.site.statement = () => ({ ...empty, status: 500 });
   await assert.rejects(session.read(mealPlanHistory(period)), /HTTP 500/);
+});
+
+test("later reads need no browser and request everything at once", async (t) => {
+  const { session, unt } = setup(t);
+  const read = () => session.read(mealPlanHistory(period));
+  const first = await read();
+  assert.deepEqual(await read(), first);
+  unt.site.slow = 400;
+  const start = Date.now();
+  const direct = unt.direct.length;
+  assert.deepEqual(await read(), first);
+  assert.ok(Date.now() - start < 1_000, "three steps of 400 ms ran one after another");
+  assert.equal(unt.direct.length - direct, 4);
+});
+
+test("a statement that doesn't add up without a browser is read again in the browser", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(mealPlanHistory(period));
+  unt.site.statement = ({ start, end }) => statement({ start, end, closing: "383.05", rows: flexRows.slice(1) });
+  const pages = unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length;
+  const { accounts } = await session.read(mealPlanHistory(period));
+  assert.equal(accounts[0].complete, false);
+  assert.equal(unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length - pages, 4);
+});
+
+test("account numbers are found in links, forms and scripts", () => {
+  assert.deepEqual(accountsIn('<a href="x.php?cid=338&amp;acct=4">a</a> <a onclick="go(\'y.php?acct=7\')">b</a>'), ["4", "7"]);
+  assert.deepEqual(accountsIn('<select name="acct"><option value="">All</option><option value="4">Flex</option></select>'), ["4"]);
+  assert.deepEqual(accountsIn('<input type="hidden" name="acct" value="9">'), ["9"]);
+  assert.deepEqual(accountsIn("<script>show({ acct: '12' })</script>"), ["12"]);
+  assert.deepEqual(accountsIn("<p>Account 4, contact 7</p>"), []);
+});
+
+test("without any account number, the usual one is used only if its balance is on the front page", async (t) => {
+  const { session, unt } = setup(t);
+  const front = (balance) =>
+    `<h3 class="table-heading">Flex</h3><table><tr><td class="jsa_desc">Current Balance</td><td class="jsa_amount">$${balance}</td></tr></table>`;
+  unt.site.statementMenu = { contentType: "text/html", body: "<p>Choose an account</p>" };
+  unt.site.mealPlan = front("383.05");
+  const { accounts } = await session.read(mealPlanHistory(period));
+  assert.deepEqual(accounts.map((account) => [account.name, account.complete]), [["Flex MP", true]]);
+  unt.site.mealPlan = front("20.00");
+  await assert.rejects(session.read(mealPlanHistory(period)), /no accounts could be found/);
 });
 
 test("the tool covers six months by default and can pick one account", async (t) => {

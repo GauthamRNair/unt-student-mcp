@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { request } from "playwright-core";
 import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
@@ -35,9 +36,11 @@ const close = (target) =>
  * for a login. Cookies are held in memory only, so quitting the MCP client ends
  * the session.
  *
- * A source is { name, url, createReader, reopen }. createReader returns a function
- * that is called with the page until it returns a value. With `reopen`, later reads
- * start from the page that was read last, not from `url`.
+ * A source is { name, url, createReader, reopen, readDirectly, checkDirect }.
+ * createReader returns a function that is called with the page until it returns a
+ * value. With `reopen`, later reads start from the page that was read last, not from
+ * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
+ * leave it to the browser. With `checkDirect`, it has to match the browser first.
  */
 export class Session {
   #cookies;
@@ -164,11 +167,12 @@ export class Session {
     const { connect, readTimeout, grace } = this.#options;
     const connection = (this.#http ??= { ready: connect(this.#cookies), reads: 0 });
     connection.reads += 1;
+    const last = this.#signedIn.get(source.name);
     const tooLong = new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
     try {
       const http = await connection.ready;
       const value = await Promise.race([
-        source.readDirectly(http, this.#plans),
+        source.readDirectly(http, { plans: this.#plans, address: last.address }),
         sleep(readTimeout + grace, null, { ref: false }).then(() => {
           throw tooLong;
         }),
@@ -176,7 +180,7 @@ export class Session {
       const cookies = await http.storageState();
       // The user may have signed out in the meantime.
       if (this.#http === connection) this.#cookies = cookies;
-      return value;
+      return this.#agrees(source, last, value) ? value : null;
     } catch (error) {
       if (error instanceof SignInRequired) return null;
       if (error === tooLong || !(error instanceof UntError)) this.#forgetHttp();
@@ -186,6 +190,15 @@ export class Session {
       connection.reads -= 1;
       if (this.#http !== connection) this.#closeHttp(connection);
     }
+  }
+
+  // A page can hold less before its scripts have run. So for sites that ask for it, reading
+  // without a browser is used only once it has given the same as the browser did.
+  #agrees(source, last, value) {
+    if (!source.checkDirect || last.agreed) return true;
+    // Another kind of read of the same site may have been the last one.
+    last.agreed = last.reader === source.createReader && isDeepStrictEqual(value, last.value);
+    return last.agreed;
   }
 
   #forgetHttp() {
@@ -225,7 +238,8 @@ export class Session {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
       this.#forgetHttp();
-      this.#signedIn.set(source.name, { address: page.url(), value });
+      const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
+      this.#signedIn.set(source.name, { address: page.url(), value, reader: source.createReader, agreed });
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
