@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
+import { MicrosoftLogin } from "./microsoft-login.js";
 import { openPage, whyUnreachable } from "./open.js";
 import { isAskedAgain, submitLogin } from "./saved-login.js";
 
@@ -10,8 +11,10 @@ const HIDDEN_POLL_MS = 100;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
-// How long a sign-in with a saved login may take before its window is shown.
+// How long a sign-in with a saved login may stay on one page before its window is shown.
 const SHOW_MS = 20_000;
+// How long it may take in total. The window has to be there once a tool asks the user to finish in it.
+const SHOW_ANYWAY_MS = 45_000;
 // A blank page normally opens within a second or two.
 const BLANK_PAGE_MS = 10_000;
 
@@ -46,6 +49,7 @@ const close = (target) =>
  * A sign-in window starts at signInUrl, if there is one. afterSignIn makes requests that
  * the site is slow to answer the first time, so that later reads don't wait for them.
  * `login` says where a saved login may be used. Without it, the student always signs in by hand.
+ * Canvas signs in at Microsoft, with a login of its own.
  */
 export class Session {
   #cookies;
@@ -80,6 +84,7 @@ export class Session {
       saved: null,
       // A SavedLogin, for the sites that end every session after a short time.
       login: null,
+      canvasLogin: null,
       showAfter: SHOW_MS,
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
@@ -122,7 +127,7 @@ export class Session {
         throw new SignInRequired(
           `A browser window is open for signing in to ${signIn.source.name}. ` +
             "Ask the user to finish signing in there, then call this tool again." +
-            (signIn.source.login && this.#options.login ? this.#options.login.note : "")
+            (this.#loginFor(signIn.source)?.note ?? "")
         );
       }
       if (ours) return finished.value;
@@ -170,6 +175,11 @@ export class Session {
       if (result) return { result };
     }
     return this.#tryHidden(source, options);
+  }
+
+  #loginFor({ login }) {
+    if (!login) return null;
+    return login.microsoft ? this.#options.canvasLogin : this.#options.login;
   }
 
   #isSaved(source) {
@@ -297,7 +307,7 @@ export class Session {
     const { readTimeout, signInTimeout, grace } = this.#options;
     const timeout = headless ? readTimeout : signInTimeout;
     // Reading the saved login takes about a second, and so does starting the browser. Loading never fails.
-    const loading = !headless && source.login ? this.#options.login?.load() : null;
+    const loading = headless ? null : this.#loginFor(source)?.load();
     const { browser, context, page } = await this.#openBrowser({ headless });
     const login = await loading;
     // Nothing needs the student yet, so the window stays out of the way.
@@ -313,7 +323,7 @@ export class Session {
     try {
       const value = await this.#poll(page, source, { headless, login, deadline: Date.now() + timeout });
       // storageState opens another window for a moment, which would bring up the minimized one.
-      // Neither of the sites with a saved login needs more than its cookies.
+      // None of the sites needs more than its cookies.
       this.#cookies = login
         ? { cookies: await context.cookies(), origins: this.#cookies?.origins ?? [] }
         : await context.storageState();
@@ -413,10 +423,13 @@ export class Session {
     const last = this.#signedIn.get(source.name);
     const read = source.createReader(last?.value, this.#plans);
     let awaySince = null;
-    const saved = this.#options.login;
+    const saved = this.#loginFor(source);
+    const microsoft = login && source.login.microsoft ? new MicrosoftLogin(login) : null;
     // Goes from ready to sent and then done, because a saved login is only ever sent once.
     let use = login ? "ready" : "done";
-    let hiddenUntil = login ? Date.now() + this.#options.showAfter : 0;
+    const showAnyway = Date.now() + SHOW_ANYWAY_MS;
+    const nextShow = () => Math.min(Date.now() + this.#options.showAfter, showAnyway);
+    let hiddenUntil = login ? nextShow() : 0;
     const show = async () => {
       if (hiddenUntil) await showWindow(page, true);
       hiddenUntil = 0;
@@ -432,6 +445,7 @@ export class Session {
       else if (signIn === "submitted" && onSite) signIn = "returned";
     });
     page.on("framenavigated", (frame) => {
+      if (hiddenUntil && frame === page.mainFrame()) hiddenUntil = nextShow();
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
@@ -442,7 +456,7 @@ export class Session {
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
           if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
-          if (use === "sent" && (await isAskedAgain(page))) {
+          if (!microsoft && use === "sent" && (await isAskedAgain(page))) {
             use = "done";
             await saved.rejected();
             await show();
@@ -457,7 +471,7 @@ export class Session {
               );
             }
           }
-          if (use === "ready" && new URL(page.url()).origin === source.login.origin) {
+          if (!microsoft && use === "ready" && new URL(page.url()).origin === source.login.origin) {
             await saved.trying();
             use = "sent";
             if (!(await submitLogin(page, source.login, login))) {
@@ -466,6 +480,18 @@ export class Session {
               await show();
             }
           }
+        }
+        const step = use === "done" ? null : await microsoft?.look(page);
+        if (step === "rejected") {
+          use = "done";
+          await saved.rejected();
+          await show();
+        } else if (step === "verify") {
+          await show();
+        } else if (step) {
+          if (use === "ready") await saved.trying();
+          use = "sent";
+          if (!(await microsoft.take(page, step))) await show();
         }
         value = await read(page);
         if (value && use === "sent") await saved.accepted();

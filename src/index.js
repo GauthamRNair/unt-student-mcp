@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { launchBrowser } from "./browser.js";
 import { createServer, version } from "./server.js";
 import { SavedSignIn } from "./saved-sign-in.js";
-import { SavedLogin } from "./saved-login.js";
+import { savedCanvasLogin, SavedLogin } from "./saved-login.js";
 import { Session } from "./session.js";
 import { stopWithClient } from "./shutdown.js";
 
@@ -11,17 +11,19 @@ const HELP = `unt-student-mcp ${version}
 
 An MCP server, normally started by an MCP client over stdio.
 
-  --check          confirm that a supported browser is installed
-  --save-login     save your UNT login for myUNT and the meal plan site (Windows only)
-  --forget-login   delete the saved login
-  --version        print the version
-  --help           show this message
+  --check              confirm that a supported browser is installed
+  --save-login         save your UNT login for myUNT and the meal plan site (Windows only)
+  --save-canvas-login  save your UNT email and password for Canvas (Windows only)
+  --forget-login       delete everything saved by these two
+  --version            print the version
+  --help               show this message
 
 Environment variables:
   UNT_CANVAS=false   leave out the Canvas tools
   UNT_BROWSER=PATH   use this Chrome, Edge or Chromium`;
 
 const [flag] = process.argv.slice(2);
+const LOGIN_FLAGS = ["--save-login", "--save-canvas-login", "--forget-login"];
 
 if (flag === "--help") {
   console.log(HELP);
@@ -36,21 +38,22 @@ if (flag === "--help") {
     console.error(error.message);
     process.exitCode = 1;
   }
-} else if ((flag === "--save-login" || flag === "--forget-login") && process.platform !== "win32") {
+} else if (LOGIN_FLAGS.includes(flag) && process.platform !== "win32") {
   console.error("Saving a login only works on Windows. Everything else works without it: you sign in in the browser.");
   process.exitCode = 1;
-} else if (flag === "--save-login") {
-  console.log("Type your EUID and password in the Windows window that opens. It can be behind other windows.");
+} else if (flag === "--save-login" || flag === "--save-canvas-login") {
+  const forCanvas = flag === "--save-canvas-login";
+  console.log(`Type your ${forCanvas ? "UNT email address" : "EUID"} and password in the Windows window that opens. It can be behind other windows.`);
   try {
-    const saved = await new SavedLogin().save();
-    console.log(saved ? "Saved in Windows Credential Manager. It will be used from the next sign-in on." : "Nothing was saved.");
+    const saved = await (forCanvas ? savedCanvasLogin() : new SavedLogin()).save();
+    console.log(saved ? "Saved in Windows Credential Manager. It will be used from the next sign-in on." : `Nothing was saved.${forCanvas ? " Canvas needs the whole email address." : ""}`);
   } catch {
     console.error("The login couldn't be saved.");
     process.exitCode = 1;
   }
 } else if (flag === "--forget-login") {
   try {
-    await new SavedLogin().forget();
+    await Promise.all([new SavedLogin(), savedCanvasLogin()].map((login) => login.forget()));
     console.log("Deleted the saved login.");
   } catch {
     console.error("The login couldn't be deleted. You can remove unt-student-mcp in Windows Credential Manager yourself.");
@@ -65,6 +68,7 @@ if (flag === "--help") {
   const session = new Session({
     saved: keep ? new SavedSignIn("unt.instructure.com") : null,
     login: process.platform === "win32" ? new SavedLogin() : null,
+    canvasLogin: process.platform === "win32" ? savedCanvasLogin() : null,
   });
   stopWithClient(session);
   const canvas = process.env.UNT_CANVAS !== "false";

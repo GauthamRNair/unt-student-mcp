@@ -87,7 +87,7 @@ test("the login isn't sent from a page that isn't the usual one", async (t) => {
   assert.equal(unt.visited.some((address) => address.startsWith("example.com")), false);
 });
 
-test("Canvas never gets the saved login", async (t) => {
+test("Canvas never gets the login of the other sites", async (t) => {
   const { open } = await saved(t);
   const { session, unt } = setup(t, { login: open() });
   assert.ok((await session.read(canvas(listCourses))).result.length);

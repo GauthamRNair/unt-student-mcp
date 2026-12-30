@@ -110,20 +110,35 @@ const form = (user, password, button) => `<form method="post"><input name="${use
 const ssoForm = form("j_username", "j_password", '<button name="_eventId_proceed">Sign in</button>');
 const myuntForm = form("userid", "pwd", '<input type="submit" value="Sign in">');
 
-// Microsoft asks for the email first. The password box is already there, but see-through.
-const microsoftForm = `<form method="post"><input name="user" id="userid">
-  <input name="password" type="password" aria-hidden="true" tabindex="-1" style="opacity:0">
-  <button>Next</button></form>
+// Microsoft asks for the email first. The password box is already there, but see-through. The ids
+// are the real ones, which a saved login relies on.
+const microsoftPage = (error = "") => `<form method="post">${error && `<div id="passwordError">${error}</div>`}
+  <input name="loginfmt" id="i0116">
+  <input name="passwd" id="i0118" type="password" class="moveOffScreen" aria-hidden="true" tabindex="-1" style="opacity:0">
+  <button id="idSIButton9">Next</button></form>
   <script>
-    const box = document.querySelector("[type=password]");
+    const box = document.querySelector("#i0118");
+    const email = document.querySelector("#i0116");
+    let typed = "";
+    email.addEventListener("input", () => (typed = email.value));
+    const askPassword = () => {
+      box.removeAttribute("aria-hidden");
+      box.classList.remove("moveOffScreen");
+      box.style.opacity = 1;
+      email.style.display = "none";
+      document.querySelector("button").textContent = "Sign in";
+    };
+    if (${Boolean(error)}) askPassword();
     document.forms[0].addEventListener("submit", (event) => {
       if (!box.hasAttribute("aria-hidden")) return;
       event.preventDefault();
-      box.removeAttribute("aria-hidden");
-      box.style.opacity = 1;
-      document.querySelector("button").textContent = "Sign in";
+      if (typed) setTimeout(askPassword, 200);
     });
   </script>`;
+const microsoftForm = microsoftPage();
+const stayPage = '<form method="post"><div id="KmsiDescription">Stay signed in?</div><input type="hidden" name="stay" value="1"><button id="idSIButton9">Yes</button></form>';
+const verifyPage = '<form method="post"><div id="idDiv_SAOTCAS_Title">Approve sign in request</div><input type="hidden" name="stay" value="1"><button>Approve</button></form>';
+const accountsPage = (email) => `<div id="tilesHolder"><div data-test-id="${email}" onclick="location.search = '?email'">${email}</div><div id="otherTile" data-test-id="otherTile" onclick="location.search = '?email'">Other</div></div>`;
 
 export const json = (body, { status = 200, next } = {}) => ({
   status,
@@ -163,6 +178,7 @@ const assertion = page(`
  *   offline    host that can't be reached
  *   slow       milliseconds before each page answers, or a function that gives them for a host and path
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
+ *   microsoft  "verify", "stay" or "accounts" for that extra step at Microsoft
  *   home       HTML of the page a myUNT login leads to
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
@@ -186,9 +202,12 @@ export function fakeUnt(site = {}) {
     const signedIn = (name) => !site.expired && (request.headers().cookie ?? "").includes(name);
     const submitted = request.method() === "POST";
     const sent = new URLSearchParams(request.postData() ?? "");
-    const password = sent.get("password") ?? sent.get("j_password") ?? sent.get("pwd");
-    if (submitted && password !== null) logins.push({ host: url.host, password });
-    if (submitted && password === "wrong") return page(`Wrong password. ${{ [MYUNT]: myuntForm, [new URL(SSO).origin]: ssoForm }[url.origin] ?? microsoftForm}`);
+    const password = sent.get("password") ?? sent.get("j_password") ?? sent.get("pwd") ?? sent.get("passwd");
+    if (submitted && password !== null) logins.push({ host: url.host, password, ...(sent.has("loginfmt") && { email: sent.get("loginfmt") }) });
+    if (submitted && password === "wrong") {
+      const form = { [MYUNT]: myuntForm, [new URL(SSO).origin]: ssoForm }[url.origin];
+      return page(form ? `Wrong password. ${form}` : microsoftPage("Wrong password."));
+    }
     if (submitted) site.expired = false;
     if (site.down === url.host) return { ...page("Unavailable"), status: 503 };
     if (site.offline === url.host) return null;
@@ -256,7 +275,13 @@ export function fakeUnt(site = {}) {
       return page(`<script>setTimeout(() => location.replace("${CANVAS_SSO}"), ${wait})</script>`);
     }
     if (url.href === CANVAS_SSO) return redirect(`${CANVAS}/SAML2/Login`);
-    if (url.href.startsWith(MICROSOFT)) return submitted ? redirect(`${CANVAS}/login/callback`) : page(microsoftForm);
+    if (url.href.startsWith(MICROSOFT)) {
+      if (submitted && password !== null && site.microsoft === "verify") return page(verifyPage);
+      if (submitted && password !== null && site.microsoft === "stay") return page(stayPage);
+      if (submitted) return redirect(`${CANVAS}/login/callback`);
+      if (site.microsoft === "accounts" && !url.search) return page(accountsPage(site.account));
+      return page(site.microsoftForm ?? microsoftForm);
+    }
     if (url.origin === CANVAS) {
       if (url.pathname === "/login") return redirect(CANVAS_LOGIN);
       if (url.pathname === "/SAML2/Login") return redirect(MICROSOFT);
@@ -335,7 +360,10 @@ export function fakeUnt(site = {}) {
 
 // Pauses as a person would, so the server sees the login page before it is sent.
 export async function signInByHand(page, password = "secret", { pause = 1500 } = {}) {
-  await page.locator("#userid").fill("student");
+  const user = page.locator("#userid, #i0116");
+  await user.waitFor({ state: "attached" });
+  // After a wrong password, Microsoft only asks for the password.
+  if (await user.isVisible()) await user.fill("student");
   await page.waitForTimeout(pause);
   const next = page.getByRole("button", { name: "Next" });
   if (await next.isVisible()) await next.click();

@@ -47,7 +47,7 @@ for (const source of [mealPlan, canvas(listCourses)]) {
 test("canvas: taking time over the email step is not a loop", async (t) => {
   const { session, unt, windows } = setup(t, {
     onWindow: async (page) => {
-      await page.locator("#userid").waitFor();
+      await page.locator("#i0116").waitFor();
       await page.waitForTimeout(2000);
       await signInByHand(page);
     },
