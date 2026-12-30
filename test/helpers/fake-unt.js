@@ -230,7 +230,8 @@ export function fakeUnt(site = {}) {
       const list = site.schedule ?? classList;
       if (url.pathname.endsWith("SSR_START_PAGE_FL.GBL")) return redirect(`${MYUNT}/psc/ps_newwin${MYUNT_PAGES}SSR_MD_SP_FL.GBL?Action=U`);
       if (url.pathname.endsWith("SSR_MD_SP_FL.GBL")) return classFrame(list);
-      return url.searchParams.has("ICAJAX") ? page("Only part of a page") : shell("student", list);
+      const part = `<?xml version="1.0"?><PAGE id="start"><GENSCRIPT id="script"><![CDATA[if (1 < 2) start();]]></GENSCRIPT><FIELD id="win3"><![CDATA[${list}]]></FIELD></PAGE>`;
+      return url.searchParams.has("ICAJAX") ? { contentType: "text/xml", body: part } : shell("student", list);
     }
     // Canvas's login goes through two other hosts and then back through Canvas.
     if (url.href === CANVAS_LOGIN) {

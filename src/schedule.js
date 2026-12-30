@@ -40,7 +40,8 @@ function readSection(row) {
 
 /** What the class page shows. `user` is "GUEST" on the public version of the page. */
 export function readClasses(html) {
-  const page = parseHtml(html);
+  // Asked for by itself, the list comes as HTML inside XML.
+  const page = parseHtml(html.replace(/<!\[CDATA\[|\]\]>/g, ""));
   const byId = (id) => page.first((element) => element.id === id);
 
   const links = page.all((e) => e.tag === "a" && e.id.startsWith("DERIVED_SSR_FL_SSR_SCRTAB_DTLS$"));
@@ -95,9 +96,8 @@ export function findListAddress(html) {
   if (!action) return null;
   const url = new URL(action, HOME);
   if (url.origin !== HOME) return null;
-  // The number belongs to the browser window, and the IC values ask for only part of a page.
+  // The number belongs to the browser window. The IC values ask for the list without the page around it.
   url.pathname = url.pathname.replace(/^\/psc\/ps_\w+\//, "/psc/ps/");
-  for (const name of [...url.searchParams.keys()]) if (name.startsWith("IC")) url.searchParams.delete(name);
   return url.href;
 }
 

@@ -172,7 +172,7 @@ test("schedule: the address of the class list is taken from the page, and only o
   const path = "EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL";
   assert.equal(
     form(`https://my.unt.edu/psc/ps_14/${path}?Page=A&amp;pslnkid=B&amp;ICAJAX=1&amp;ICMDTarget=start`),
-    `https://my.unt.edu/psc/ps/${path}?Page=A&pslnkid=B`
+    `https://my.unt.edu/psc/ps/${path}?Page=A&pslnkid=B&ICAJAX=1&ICMDTarget=start`
   );
   assert.equal(form(`https://example.com/psc/ps/${path}?Page=A`), null);
   assert.equal(form("https://my.unt.edu/other"), null);
