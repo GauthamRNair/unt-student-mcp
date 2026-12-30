@@ -78,8 +78,7 @@ const course = (cls, label, units, sections) => `
 
 const shell = (user, body) => page(`<div id="pt_sp_ss" user="${user}"></div>${body}`);
 
-const classes = shell(
-  "student",
+const classList =
   `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span>
    <div class="GBSA_class-change-dz"><button data-class-nbr="1002"></button>
      <div class="GBSA_class-change-heading">Class removed</div><p>EXAM 1000 was removed.</p></div>` +
@@ -87,8 +86,15 @@ const classes = shell(
       section(0, 0, "401", "1001", "None", "None", "Internet") +
       section(0, 1, "205", "1002", "Monday Wednesday", "2:00PM to 3:20PM", "HALL   101")) +
     course(1, "EXAM 2000   EXAMPLE LAB", "1.00",
-      section(1, 2, "501", "1003", "Friday", "9:00AM to 11:50AM", "LAB 2"))
-);
+      section(1, 2, "501", "1003", "Friday", "9:00AM to 11:50AM", "LAB 2"));
+
+// The first address only forwards to a second page, which then loads the class list from a third.
+const MYUNT_PAGES = "/EMPLOYEE/SA/c/SSR_STUDENT_FL.";
+const classFrame = (list) => shell("student", `<form id="SSR_MD_SP_FL" name="win3" method="post"
+    action="${MYUNT}/psc/ps_3${MYUNT_PAGES}SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&amp;pslnkid=X&amp;ICAJAX=1&amp;ICMDTarget=start"></form>
+  <div id="target"></div><script>
+    setTimeout(() => document.getElementById("target").append(document.createRange().createContextualFragment(${JSON.stringify(list).replaceAll("</", "<\\/")})), 50);
+  </script>`);
 
 const loginForm = '<form method="post"><input name="user" id="userid"><input name="password" type="password"><button>Sign in</button></form>';
 
@@ -212,7 +218,10 @@ export function fakeUnt(site = {}) {
       }
       if (url.pathname === "/home") return shell("student", "Home");
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
-      return site.schedule === undefined ? classes : shell("student", site.schedule);
+      const list = site.schedule ?? classList;
+      if (url.pathname.endsWith("SSR_START_PAGE_FL.GBL")) return redirect(`${MYUNT}/psc/ps_newwin${MYUNT_PAGES}SSR_MD_SP_FL.GBL?Action=U`);
+      if (url.pathname.endsWith("SSR_MD_SP_FL.GBL")) return classFrame(list);
+      return url.searchParams.has("ICAJAX") ? page("Only part of a page") : shell("student", list);
     }
     // Canvas's login goes through two other hosts and then back through Canvas.
     if (url.href === CANVAS_LOGIN) {

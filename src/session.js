@@ -40,6 +40,7 @@ const close = (target) =>
  * value. With `reopen`, later reads start from the page that was read last, not from
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
+ * findAddress can give the address to read directly, if it isn't the page's own.
  */
 export class Session {
   #cookies;
@@ -243,7 +244,8 @@ export class Session {
       this.#cookies = await context.storageState();
       this.#forgetHttp();
       const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
-      this.#signedIn.set(source.name, { address: page.url(), value, reader: source.createReader, agreed });
+      const address = (await source.findAddress?.(page)) ?? page.url();
+      this.#signedIn.set(source.name, { address, value, reader: source.createReader, agreed });
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;

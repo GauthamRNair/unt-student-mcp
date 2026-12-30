@@ -3,16 +3,24 @@ import { SignInRequired } from "./errors.js";
 const REQUEST_MS = 15_000;
 
 /**
- * Requests a page without a browser and resolves to its HTML. Anything unusual is left
- * to the browser, which can follow it or explain it.
+ * Requests a page without a browser and resolves to its HTML. It follows up to `redirects`
+ * redirects, but never to another site. Anything unusual is left to the browser, which can
+ * follow it or explain it.
  */
-export async function getPage(http, name, address) {
+export async function getPage(http, name, address, { redirects = 0 } = {}) {
   try {
-    const response = await http.get(address, { headers: { Accept: "text/html" }, timeout: REQUEST_MS, maxRedirects: 0 });
-    const html = await response.text();
-    const status = response.status();
-    await response.dispose();
-    if (status === 200) return html;
+    let url = new URL(address);
+    for (let n = 0; n <= redirects; n++) {
+      const response = await http.get(url.href, { headers: { Accept: "text/html" }, timeout: REQUEST_MS, maxRedirects: 0 });
+      const html = await response.text();
+      const status = response.status();
+      const next = response.headers().location;
+      await response.dispose();
+      if (status === 200) return html;
+      if (status < 300 || status > 399 || !next) break;
+      url = new URL(next, url);
+      if (url.origin !== new URL(address).origin) break;
+    }
   } catch {
     // The original error can quote the session cookies.
   }

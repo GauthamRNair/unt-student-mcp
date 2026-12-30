@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { launchBrowser } from "../src/browser.js";
 import { canvas, listCourses } from "../src/canvas.js";
 import { mealPlan } from "../src/meal-plan.js";
-import { classSchedule } from "../src/schedule.js";
+import { classSchedule, findListAddress } from "../src/schedule.js";
 import { setup } from "./helpers/setup.js";
 
 test("meal plan: signs in once, then reuses the session", async (t) => {
@@ -44,7 +44,7 @@ test("schedule: reads classes, sections and notices", async (t) => {
   });
   assert.deepEqual(notices, [{ class_number: "1002", text: "Class removed: EXAM 1000 was removed." }]);
   const opened = new Set(unt.visited.map((path) => path.split("/").pop()));
-  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL", "home"]);
+  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL", "home"]);
 });
 
 test("schedule: a term without classes is an empty list", async (t) => {
@@ -164,4 +164,15 @@ test("schedule: later reads need no browser, and still see changes", async (t) =
   unt.site.expired = true;
   assert.deepEqual(await session.read(classSchedule), first);
   assert.equal(windows.length, 2);
+});
+
+test("schedule: the address of the class list is taken from the page, and only on myUNT", () => {
+  const form = (action) => findListAddress(`<form action="https://my.unt.edu/search"></form><form action="${action}"></form>`);
+  const path = "EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL";
+  assert.equal(
+    form(`https://my.unt.edu/psc/ps_14/${path}?Page=A&amp;pslnkid=B&amp;ICAJAX=1&amp;ICMDTarget=start`),
+    `https://my.unt.edu/psc/ps/${path}?Page=A&pslnkid=B`
+  );
+  assert.equal(form(`https://example.com/psc/ps/${path}?Page=A`), null);
+  assert.equal(form("https://my.unt.edu/other"), null);
 });
