@@ -15,9 +15,15 @@ const PAGE_REPLACED = /context was destroyed|another navigation|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
 
-// A frozen page can keep its context from closing.
+// Resolves to whether it closed. A frozen page can keep its context from closing.
 const close = (target) =>
-  Promise.race([target.close().catch(() => {}), sleep(CLOSE_MS, null, { ref: false })]);
+  Promise.race([
+    target.close().then(
+      () => true,
+      () => false
+    ),
+    sleep(CLOSE_MS, false, { ref: false }),
+  ]);
 
 /**
  * Reads pages from UNT sites with the student's own browser session.
@@ -39,6 +45,8 @@ export class Session {
   #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
+  // The hidden browser, while it waits for the next read.
+  #idle = null;
   #options;
 
   constructor(options = {}) {
@@ -53,6 +61,8 @@ export class Session {
       replyWithin: 50_000,
       blankPageTimeout: BLANK_PAGE_MS,
       loadTimeout: 30_000,
+      // How long the hidden browser stays open after a read, ready for the next one.
+      idleTimeout: 2 * 60_000,
       ...options,
     };
   }
@@ -90,6 +100,7 @@ export class Session {
 
   async signOut() {
     const signIn = this.#signIn;
+    this.#takeIdle();
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
     this.#cookies = undefined;
@@ -166,17 +177,44 @@ export class Session {
       throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
     } finally {
       clearTimeout(limit);
-      await close(browser);
-      this.#browsers.delete(browser);
+      if (headless && !expired && (await close(context))) this.#keep(browser);
+      else await this.#discard(browser);
     }
+  }
+
+  async #discard(browser) {
+    await close(browser);
+    this.#browsers.delete(browser);
+  }
+
+  // Starting a browser is the slowest part of most reads. Each read still gets its
+  // own context, so nothing from one is left for the next except the cookies above.
+  #keep(browser) {
+    const timer = setTimeout(() => {
+      this.#idle = null;
+      this.#discard(browser);
+    }, this.#options.idleTimeout);
+    timer.unref();
+    this.#idle = { browser, timer };
+  }
+
+  #takeIdle() {
+    const idle = this.#idle;
+    this.#idle = null;
+    clearTimeout(idle?.timer);
+    return idle?.browser;
   }
 
   // A browser can start and then never open a page. That one is given up on, and
   // the second try gets a different browser if there is one.
   async #openBrowser({ headless }) {
     const { launch, prepare, blankPageTimeout } = this.#options;
-    for (let tries = 0; tries < 2; tries++) {
-      const browser = await launch({ headless });
+    let kept = headless ? this.#takeIdle() : null;
+    for (let tries = 0; tries < 2; ) {
+      const browser = kept ?? (await launch({ headless }));
+      const wasKept = Boolean(kept);
+      kept = null;
+      if (!wasKept) tries += 1;
       this.#browsers.add(browser);
       const open = async () => {
         const context = await browser.newContext({
@@ -191,15 +229,14 @@ export class Session {
         opened = await Promise.race([open(), sleep(blankPageTimeout, null, { ref: false })]);
       } catch (error) {
         if (error instanceof UntError) throw error;
+        // A kept browser may have crashed or been ended since the last read.
+        if (wasKept) continue;
         throw new UntError(`The browser closed before it could open a page: ${withoutPrivateData(error.message)}`);
       } finally {
-        if (!opened) {
-          await close(browser);
-          this.#browsers.delete(browser);
-        }
+        if (!opened) await this.#discard(browser);
       }
       if (opened) return opened;
-      browser.markStalled?.();
+      if (!wasKept) browser.markStalled?.();
     }
     throw new UntError(NO_RESPONSE);
   }
