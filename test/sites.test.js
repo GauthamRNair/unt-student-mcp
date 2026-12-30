@@ -45,7 +45,7 @@ test("schedule: reads classes, sections and notices", async (t) => {
   });
   assert.deepEqual(notices, [{ class_number: "1002", text: "Class removed: EXAM 1000 was removed." }]);
   const opened = new Set(unt.visited.map((path) => path.split("/").pop()));
-  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL", "home"]);
+  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL"]);
 });
 
 test("schedule: a term without classes is an empty list", async (t) => {

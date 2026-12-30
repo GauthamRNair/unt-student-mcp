@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
+import { launchBrowser, NO_RESPONSE, passOver, showWindow } from "./browser.js";
 import { openHttp } from "./direct.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 import { openPage, whyUnreachable } from "./open.js";
@@ -13,7 +13,7 @@ const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
 // How long a sign-in with a saved login may take before its window is shown.
 const SHOW_MS = 20_000;
-// A blank page normally opens within a second or two.
+// A blank page normally opens within a second or two. The last try gets twice as long, for a busy computer.
 const BLANK_PAGE_MS = 10_000;
 
 const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
@@ -44,6 +44,8 @@ const close = (target) =>
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
  * findAddress can give the address to read directly, if it isn't the page's own.
+ * A sign-in window starts at signInUrl, if there is one. passOver names a page
+ * that isn't needed on the way, and the address to open instead.
  * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  */
 export class Session {
@@ -265,8 +267,10 @@ export class Session {
   async #visit(source, { headless }) {
     const { readTimeout, signInTimeout, grace } = this.#options;
     const timeout = headless ? readTimeout : signInTimeout;
-    const login = !headless && source.login ? await this.#options.login?.load() : null;
+    // Reading the saved login takes about a second, and so does starting the browser. Loading never fails.
+    const loading = !headless && source.login ? this.#options.login?.load() : null;
     const { browser, context, page } = await this.#openBrowser({ headless });
+    const login = await loading;
     // Nothing needs the student yet, so the window stays out of the way.
     if (login) await showWindow(page, false);
 
@@ -360,7 +364,7 @@ export class Session {
       };
       let opened;
       try {
-        opened = await Promise.race([open(), sleep(blankPageTimeout, null, { ref: false })]);
+        opened = await Promise.race([open(), sleep(blankPageTimeout * (tries === 2 ? 2 : 1), null, { ref: false })]);
       } catch (error) {
         if (error instanceof UntError) throw error;
         // A kept browser may have crashed or been ended since the last read.
@@ -402,8 +406,9 @@ export class Session {
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
+    if (source.passOver) await passOver(page, source.passOver);
     const reopened = headless && source.reopen && last?.address;
-    await this.#open(page, source, reopened || source.url);
+    await this.#open(page, source, reopened || (!headless && source.signInUrl) || source.url);
     while (Date.now() < deadline) {
       let value;
       try {

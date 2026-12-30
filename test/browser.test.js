@@ -91,6 +91,9 @@ test("a kept browser that has crashed is replaced without a new sign-in", async 
 test("a kept browser that stops responding is replaced without a new sign-in", async (t) => {
   const { session, windows, hidden, accounts } = await signedIn(t, { blankPageTimeout: 4000 });
   await session.read(mealPlan);
+  // On a slow computer, the page for the next read takes a while to open.
+  const isReady = () => hidden[0].browser.contexts()[0]?.pages().length;
+  for (let i = 0; i < 200 && !isReady(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
   hidden[0].browser.newContext = never;
   // This read uses the page that was already open, and the next one gets stuck.
   await session.read(mealPlan);

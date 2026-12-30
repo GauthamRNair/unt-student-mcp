@@ -156,6 +156,10 @@ function createReader(last) {
 export const classSchedule = {
   name: "myUNT",
   url: CLASSES,
+  // Signed-out visitors get a public version of the class page, which takes long and has no login form.
+  signInUrl: LOGIN,
+  // The home page after the login keeps the browser busy for seconds, and nothing on it is needed.
+  passOver: { path: "/psc/ps/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL", to: CLASSES },
   login: { origin: "https://my.unt.edu", user: "userid", password: "pwd", button: 'input[type="submit"]' },
   createReader,
   checkDirect: true,
