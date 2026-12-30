@@ -85,6 +85,22 @@ function checked({ term, classes, notices }) {
   return { term, classes: classes.map((c) => ({ ...c, sections: c.sections.map(withDates) })), notices };
 }
 
+/**
+ * Where the class list itself comes from. The page only loads it into place, and its form
+ * holds the address. Resolves to null if the page has none.
+ */
+export function findListAddress(html) {
+  const forms = parseHtml(html).all("form").map((form) => form.attributes.action ?? "");
+  const action = forms.find((address) => address.includes("/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?"));
+  if (!action) return null;
+  const url = new URL(action, HOME);
+  if (url.origin !== HOME) return null;
+  // The number belongs to the browser window, and the IC values ask for only part of a page.
+  url.pathname = url.pathname.replace(/^\/psc\/ps_\w+\//, "/psc/ps/");
+  for (const name of [...url.searchParams.keys()]) if (name.startsWith("IC")) url.searchParams.delete(name);
+  return url.href;
+}
+
 function createReader(last) {
   let openedLogin = false;
   let reopened = 0;
@@ -132,10 +148,11 @@ export const classSchedule = {
   url: CLASSES,
   createReader,
   checkDirect: true,
-  readDirectly: async (http) => {
-    const { user, ...schedule } = readClasses(await getPage(http, classSchedule.name, CLASSES));
+  findAddress: async (page) => findListAddress(await page.content()) ?? CLASSES,
+  readDirectly: async (http, { address }) => {
+    const { user, ...schedule } = readClasses(await getPage(http, classSchedule.name, address, { redirects: 2 }));
     // An empty list may still be filling in, and problems are explained by the browser.
-    if (!user || user === "GUEST" || !schedule.classes.some((c) => c.sections.length)) {
+    if (user === "GUEST" || !schedule.classes.some((c) => c.sections.length)) {
       throw new SignInRequired("myUNT has to be opened in the browser.");
     }
     return checked(schedule);
