@@ -10,16 +10,12 @@ An [MCP](https://modelcontextprotocol.io) server that lets your AI assistant loo
 >
 > "What's my first class on Tuesday, and where is it?"
 
+It runs on your computer and only reads. It can't submit work, send messages, change your classes or spend money.
+
 This is an unofficial student project. It is not affiliated with or endorsed by UNT or Instructure.
 
 > [!IMPORTANT]
 > Instructure's [API policy](https://www.instructure.com/policies/canvas-api-policy) prohibits connecting to Canvas through MCP servers it has not approved, and it has not approved this one. Using the Canvas tools could cost you access to Canvas. You can [turn them off](#turning-off-canvas) and keep the rest.
-
-- **Read-only:** it can't submit work, send messages, change your classes or spend money.
-- **Runs on your computer:** there is no server in between and no account to create.
-- **You stay in control of your login:** you sign in on UNT's own page. Saving a login is optional.
-
-[Install](#install) · [Signing in](#signing-in) · [Tools](#tools) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Contributing](CONTRIBUTING.md)
 
 ## Install
 
@@ -27,7 +23,7 @@ You need Google Chrome or Microsoft Edge. On Linux, Chromium also works.
 
 ### Claude Desktop
 
-[Download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and double-click it. Nothing else is required.
+[Download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and double-click it.
 
 ### Other apps
 
@@ -72,36 +68,33 @@ To update later, run the `npm install` command again.
 
 ## Signing in
 
-There are two ways to sign in, and asking a question never opens a window by itself:
+If a sign-in is needed, your AI app asks whether you want to sign in now. If you say yes, a browser window opens on UNT's own sign-in page, and closes by itself when you're done. Canvas, myUNT and the meal plan site each have their own sign-in.
 
-- **By hand:** if a sign-in is needed, your AI app asks whether you want to sign in now. If you say yes, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself.
-- **With a saved login (Windows):** the server signs in for you, and nothing shows on your screen. See [Saving your login](#saving-your-login).
+You sign in again after you quit the app or when a site ends the session, which myUNT and the meal plan site do after a short time. On Windows, two options make that rarer. Both are off unless you turn them on.
 
-Canvas, myUNT and the meal plan site have separate sign-ins. Each is needed again after you quit the app or when UNT ends the session.
+### Staying signed in to Canvas
 
-On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. It doesn't include your password, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
+Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session, without your password, is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. Canvas still decides when it ends, and `sign_out` deletes the file.
 
 ### Saving your login
 
-myUNT and the meal plan site end every session after a short time. On Windows, you can save your UNT login so that the server signs in to those two for you. This takes one command, which comes with the `npm install` command [above](#other-apps). The Claude Desktop extension uses the same saved login:
+With a saved login, the server signs in to myUNT and the meal plan site for you, without opening a window. Saving it takes the `npm install` command [above](#other-apps), also if you use the Claude Desktop extension:
 
 ```
 unt-student-mcp --save-login
 ```
 
-Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only sent to `sso.unt.edu` and `my.unt.edu`. This works without a browser, and if a page isn't as expected, the server uses a hidden one. If UNT wants a Duo approval, the request comes to your phone, and the answer says so. If the server can't get past a page, it tells you, and you can sign in by hand.
+Windows asks for your EUID and password in its own window and keeps them in Credential Manager. The server only sends them to `sso.unt.edu` and `my.unt.edu`. If UNT wants a Duo approval, the request comes to your phone. If the server can't get past a page, it tells you, and you can sign in by hand.
 
-UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes every saved login.
+UNT can lock an account after several failed sign-ins, so a login that was rejected is never tried again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account.
 
-Canvas signs in at Microsoft instead, so it has a saved login of its own, with your UNT email address:
+Canvas signs in at Microsoft, with your UNT email address, so its login is saved separately:
 
 ```
 unt-student-mcp --save-canvas-login
 ```
 
-It follows the same rules, and is only filled in on `login.microsoftonline.com`. The server uses it once Canvas has ended the session, so together with **Stay signed in to Canvas** that is rare. If Microsoft asks whether to stay signed in, the server answers yes, which lasts until the app quits.
-
-On macOS and Linux you always sign in yourself.
+It is only filled in on `login.microsoftonline.com`. `unt-student-mcp --forget-login` deletes both.
 
 ## Tools
 
@@ -174,7 +167,7 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) (14.003) app
 
 ## Contributing
 
-Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the automated tests, which never contact UNT.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
