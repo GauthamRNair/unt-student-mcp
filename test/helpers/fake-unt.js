@@ -35,19 +35,26 @@ const planLinks = '<a href="statementnew.php?cid=338&amp;skey=x&amp;acct=4">Stat
 const statementMenu = page(`<a href="statementdetail.php?cid=338&amp;skey=x&amp;acct=4">Flex</a>
   <a href="statementdetail.php?cid=338&amp;skey=x&amp;acct=7">Swipes</a>`);
 
-const statementRow = (when, description, amount, balance) => `<tr><td>${when}</td><td>${description}</td>
-  <td>${amount}<div>Transaction Balance<span>${balance}</span></div></td><td>${balance}</td></tr>`;
+// The date is a heading cell, as on the real page.
+const statementRow = (when, description, amount, balance) => `<tr role="row">
+  <th role="rowheader" scope="row" class="jsa_month"> ${when} </th><td role="cell" class="jsa_desc"> ${description} </td>
+  <td role="cell" class="jsa_amount neg"> ${amount} <p class="jsa_data-bal"><span class="sr-only">Transaction Balance </span>${balance}</p></td>
+  <td role="cell" class="jsa_balance bal sr-only"> ${balance} </td></tr>`;
 const longDate = (date) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "2-digit" });
 
 /** A statement page. `rows` are [when, description, amount, balance], newest first. */
 export const statement = ({ name = "Flex MP", start, end, opening = "0.00", closing, rows }) =>
-  page(`<h2>Account Activity</h2><p>${longDate(start)} thru ${longDate(end)}</p>
-    <div>Account Holder: Example Student</div><div>Account Name: ${name}</div><div>Account Number: XXXX0000</div>
-    <div>Current Balance: ${closing}</div>
-    <p>Your beginning balance this period was:</p><b>${opening}</b><p>Your ending balance is:</p><b>${closing}</b>
-    <table><thead><tr><th>Date/Time</th><th>Description</th><th>Amount</th><th></th></tr></thead>
-    <tbody>${rows.map((row) => statementRow(...row)).join("")}</tbody></table>`);
+  page(`<h2>Account Activity</h2><span><strong>${longDate(start)}</strong> thru <strong>${longDate(end)}</strong></span>
+    <div class="jsa_summary"><h3>Account Summary</h3><ul><li><span>Account Holder:</span> Example Student</li>
+    <li><span>Account Name:</span> ${name}</li><li><span>Account Number:</span> XXXX0000</li>
+    <li><span>Current Balance:</span> ${closing}</li></ul>
+    <table role="table"><caption class="sr-only">Transaction Overview</caption><tbody>
+    <tr role="row"><th role="rowheader">Your beginning balance this period was:</th><td role="cell" class="jsa_amount">${opening}</td></tr>
+    <tr role="row"><th role="rowheader">Your ending balance is:</th><td role="cell" class="jsa_total amount">${closing}</td></tr></tbody></table></div>
+    <h2>Transactions</h2><table class="jsa_transactions" role="table"><caption class="sr-only"><h2>Transactions</h2></caption><tbody>
+    <tr role="row" class="jsa_table-headers"><th scope="col">Date/Time</th><th scope="col">Description</th><th scope="col">Amount</th><th scope="col">Balance</th></tr>
+    ${rows.map((row) => statementRow(...row)).join("")}</tbody></table>`);
 
 export const flexRows = [
   ["Mar 2, 2030 07:47AM", "Example Cafe 02", "-4.95", "383.05"],

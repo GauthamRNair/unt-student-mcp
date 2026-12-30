@@ -9,6 +9,8 @@ const REQUEST_MS = 15_000;
 const USUAL_ACCOUNT = "4";
 // More than any student has. Keeps a page full of numbers from turning into many requests.
 const MAX_ACCOUNTS = 6;
+// How long to go without looking for new accounts.
+const ACCOUNTS_MS = 60 * 60_000;
 
 // Runs in the page, so the request carries the student's session.
 async function fetchPage({ url, timeout }) {
@@ -38,38 +40,36 @@ function readStatement(html) {
     current: /Current Balance:\s*(-?\$?-?\d[\d,]*(?:\.\d+)?)/.exec(all)?.[1] ?? null,
     opening: /beginning balance this period was:\s*(\S+)/.exec(all)?.[1] ?? null,
     closing: /ending balance is:\s*(\S+)/.exec(all)?.[1] ?? null,
+    // The date is a heading cell. A row with nothing but headings names the columns.
     rows: page
       .all("tr")
-      .map((row) => row.all("td").map((cell) => cell.text()))
+      .filter((row) => row.first("td"))
+      .map((row) => row.all((e) => e.tag === "td" || e.tag === "th").map((cell) => cell.text()))
       .filter((cells) => cells.length >= 3),
   };
 }
 
-/**
- * Reads the statement of every account. `front` is the page with the balances, and `get`
- * resolves to the HTML of an address. Accounts in `expected` are requested right away,
- * without waiting for the statement menu to list them.
- */
-async function readStatements({ address, front, get, start, end, expected = [] }) {
+function opener(address, get) {
   const session = new URL(address).searchParams;
-  const open = async (path, query) => {
+  return async (path, query) => {
     const url = new URL(path, address);
     const params = { cid: session.get("cid") ?? "338", skey: session.get("skey") ?? "", ...query };
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
     return get(url.href);
   };
-  const requested = new Map();
-  const statement = (acct) => {
-    if (!requested.has(acct)) {
-      // One day more, in case the site leaves out the last day.
-      const answer = open("statementdetail.php", { startdate: start, enddate: addDays(end, 1), acct }).then(readStatement);
-      answer.catch(() => {});
-      requested.set(acct, answer);
-    }
-    return requested.get(acct);
-  };
+}
 
-  expected.forEach(statement);
+const openStatement = async (open, { start, end }, acct) =>
+  // One day more, in case the site leaves out the last day.
+  readStatement(await open("statementdetail.php", { startdate: start, enddate: addDays(end, 1), acct }));
+
+/**
+ * Finds the accounts and reads the statement of each. `front` is the page with the
+ * balances, and `get` resolves to the HTML of an address.
+ */
+async function readStatements({ address, front, get, period }) {
+  const open = opener(address, get);
+  const statement = (acct) => openStatement(open, period, acct);
   // The front page may mention only some accounts, and the statement menu the rest.
   const [page, menu] = await Promise.all([front, open("statementnew.php", {}).catch(() => "")]);
   const ids = [...new Set([...accountsIn(page), ...accountsIn(menu)])].slice(0, MAX_ACCOUNTS);
@@ -133,26 +133,35 @@ export function toHistory(statements, { start, end }) {
 
 function toAnswer(statements, balances, period) {
   const accounts = toHistory(statements, period);
-  const absent = balances.length - accounts.length;
-  return { accounts, ...(absent > 0 && { note: `The site lists ${balances.length} balances, but only ${accounts.length} had a statement.` }) };
+  const absent = balances - accounts.length;
+  return { accounts, ...(absent > 0 && { note: `The site lists ${balances} balances, but only ${accounts.length} had a statement.` }) };
 }
 
 /** Every transaction from `start` to `end`, both included, for every account. */
-export const mealPlanHistory = ({ start, end }) => ({
+export const mealPlanHistory = (period) => ({
   ...mealPlan,
   checkDirect: false,
   readDirectly: async (http, { address, plans }) => {
     const get = (url) => getPage(http, mealPlan.name, url);
-    const front = get(address);
-    const reading = readStatements({ address, front, get, start, end, expected: plans.get("statements") });
-    const [page, { ids, statements }] = await Promise.all([front, reading]);
-    const balances = readAccounts(page);
-    const answer = toAnswer(statements, balances, { start, end });
+    let known = plans.get("meal plan accounts");
+    let statements;
+    if (known && Date.now() - known.foundAt < ACCOUNTS_MS) {
+      // The statement alone is enough. One that adds up can't come from an ended session.
+      const open = opener(address, get);
+      statements = await Promise.all(known.ids.map((acct) => openStatement(open, period, acct)));
+    } else {
+      const front = get(address);
+      const [page, found] = await Promise.all([front, readStatements({ address, front, get, period })]);
+      statements = found.statements;
+      known = { ids: found.ids, balances: readAccounts(page).length, foundAt: Date.now() };
+    }
+    const answer = toAnswer(statements, known.balances, period);
     // Balances that don't add up may mean that the browser sees more.
-    if (!balances.length || !ids.length || answer.accounts.some((account) => !account.complete)) {
+    if (!known.balances || !known.ids.length || answer.accounts.some((account) => !account.complete)) {
+      plans.delete("meal plan accounts");
       throw new SignInRequired("UNT Meal Plans has to be opened in the browser.");
     }
-    plans.set("statements", ids);
+    plans.set("meal plan accounts", known);
     return answer;
   },
   createReader: () => {
@@ -165,11 +174,11 @@ export const mealPlanHistory = ({ start, end }) => ({
         if (failed) throw new UntError(`Could not read the meal plan statement: ${failed}. Try again in a minute.`);
         return html;
       };
-      const { statements } = await readStatements({ address: page.url(), front: page.content(), get, start, end });
+      const { statements } = await readStatements({ address: page.url(), front: page.content(), get, period });
       if (!statements.length) {
         throw new UntError("UNT Meal Plans opened, but no accounts could be found on the statement page. The page may have changed.");
       }
-      return toAnswer(statements, balances, { start, end });
+      return toAnswer(statements, balances.length, period);
     };
   },
 });
