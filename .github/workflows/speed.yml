@@ -1,16 +1,19 @@
 name: Speed
+# Runs when a pull request gets the label "speed". To measure again, remove the label and add it back.
 on:
   pull_request:
-    paths: [src/**, bench/**, package.json, package-lock.json, .github/workflows/speed.yml]
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: write # The images go on their own branch, so main doesn't fill up with them.
   pull-requests: write
 concurrency:
-  group: speed-${{ github.event.pull_request.number || github.ref }}
+  # Other labels get a group of their own, so that they don't cancel a measurement.
+  group: speed-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 jobs:
   compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'speed'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
