@@ -97,6 +97,7 @@ const classList =
 
 // The first address only forwards to a second page, which then loads the class list from a third.
 const MYUNT_PAGES = "/EMPLOYEE/SA/c/SSR_STUDENT_FL.";
+const MYUNT_HOME = `${MYUNT}/psc/ps/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL`;
 const classFrame = (list) => shell("student", `<form id="SSR_MD_SP_FL" name="win3" method="post"
     action="${MYUNT}/psc/ps_3${MYUNT_PAGES}SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&amp;pslnkid=X&amp;ICAJAX=1&amp;ICMDTarget=start"></form>
   <div id="target"></div><script>
@@ -158,6 +159,7 @@ const assertion = page(`
  *   offline    host that can't be reached
  *   slow       milliseconds before each page answers, or a function that gives them for a host and path
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
+ *   home       HTML of the page a myUNT login leads to
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
  *   statement  function that returns a meal plan statement page for { start, end }
@@ -223,10 +225,10 @@ export function fakeUnt(site = {}) {
     }
     if (url.origin === MYUNT) {
       if (url.searchParams.get("cmd") === "login") {
-        return submitted ? withCookie(redirect(`${MYUNT}/home`), "myunt") : page(loginForm);
+        return submitted ? withCookie(redirect(MYUNT_HOME), "myunt") : page(loginForm);
       }
-      if (url.pathname === "/home") return shell("student", "Home");
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
+      if (url.href === MYUNT_HOME) return site.home === undefined ? shell("student", "Home") : page(site.home);
       const list = site.schedule ?? classList;
       if (url.pathname.endsWith("SSR_START_PAGE_FL.GBL")) return redirect(`${MYUNT}/psc/ps_newwin${MYUNT_PAGES}SSR_MD_SP_FL.GBL?Action=U`);
       if (url.pathname.endsWith("SSR_MD_SP_FL.GBL")) return classFrame(list);
@@ -296,6 +298,14 @@ export function fakeUnt(site = {}) {
     visited,
     // Addresses read without a browser.
     direct,
+    // The meal plan site gets two more requests after a sign-in, and the statement menu is the last.
+    followed: async () => {
+      const giveUp = Date.now() + 10_000;
+      while (!direct.some((path) => path.startsWith("/statementnew.php"))) {
+        if (Date.now() > giveUp) throw new Error("nothing was requested after the sign-in");
+        await sleep(20);
+      }
+    },
     connect,
     prepare: (context) =>
       context.route("**/*", async (route) => {

@@ -3,7 +3,7 @@ import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 import { openPage } from "./open.js";
-import { continueFront, rememberFront } from "./meal-plan-csv.js";
+import { accountsOnMenu, continueFront, rememberFront } from "./meal-plan-csv.js";
 
 const HOME = "https://mealplans.unt.edu";
 
@@ -62,6 +62,12 @@ export const mealPlan = {
     }
     rememberFront(plans, html, accounts);
     return accounts;
+  },
+  // The site takes several seconds for the first of each of these after a sign-in. Later reads
+  // wait for the balance, but only the history needs the menu.
+  afterSignIn: async (http, { address, plans }) => {
+    await mealPlan.readDirectly(http, { address, plans });
+    accountsOnMenu(plans, address, (url) => getPage(http, mealPlan.name, url));
   },
   createReader: (last, plans = new Map()) => {
     let openedLogin = false;

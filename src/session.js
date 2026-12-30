@@ -40,12 +40,16 @@ const close = (target) =>
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
  * findAddress can give the address to read directly, if it isn't the page's own.
+ * A sign-in window starts at signInUrl, if there is one. afterSignIn makes requests that
+ * the site is slow to answer the first time, so that later reads don't wait for them.
  */
 export class Session {
   #cookies;
   // Where each signed-in site was last read.
   #signedIn = new Map();
   #signIn = null;
+  // What is still being requested after a sign-in, by site.
+  #following = new Map();
   #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
@@ -121,6 +125,7 @@ export class Session {
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
+    this.#following.clear();
     // A read still under way keeps the old one, so nothing it adds outlives the sign-out.
     this.#plans = new Map();
     this.#loop = null;
@@ -139,6 +144,7 @@ export class Session {
   async #tryWithoutWindow(source, options) {
     const signingIn = this.#signIn?.source.name === source.name;
     if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
+      await this.#following.get(source.name);
       const result = await this.#readDirectly(source);
       if (result) return { result };
     }
@@ -217,13 +223,35 @@ export class Session {
   }
 
   #startSignIn(source) {
-    const result = this.#visit(source, { headless: false }).finally(() => {
-      this.#signIn = null;
-    });
+    const result = this.#visit(source, { headless: false })
+      .then((value) => {
+        this.#follow(source);
+        return value;
+      })
+      .finally(() => {
+        this.#signIn = null;
+      });
     result.catch((error) => {
       if (error instanceof SignInLoop) this.#loop = { name: source.name, error };
     });
     this.#signIn = { source, result };
+  }
+
+  // Nothing depends on this. If it fails, the next read makes the same request and explains the problem.
+  #follow(source) {
+    const last = this.#signedIn.get(source.name);
+    if (!source.afterSignIn || !last) return;
+    const connection = (this.#http ??= { ready: this.#options.connect(this.#cookies), reads: 0 });
+    connection.reads += 1;
+    const following = connection.ready
+      .then((http) => source.afterSignIn(http, { plans: this.#plans, address: last.address }))
+      .catch(() => {})
+      .finally(() => {
+        connection.reads -= 1;
+        if (this.#http !== connection) this.#closeHttp(connection);
+        if (this.#following.get(source.name) === following) this.#following.delete(source.name);
+      });
+    this.#following.set(source.name, following);
   }
 
   async #visit(source, { headless }) {
@@ -351,7 +379,7 @@ export class Session {
     });
 
     const reopened = headless && source.reopen && last?.address;
-    await this.#open(page, source, reopened || source.url);
+    await this.#open(page, source, reopened || (!headless && source.signInUrl) || source.url);
     while (Date.now() < deadline) {
       let value;
       try {
