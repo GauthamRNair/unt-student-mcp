@@ -118,7 +118,14 @@ export class Session {
     }
   }
 
+  /** Ends every session, and deletes the saved sign-in. */
   async signOut() {
+    await this.close();
+    await this.#options.saved?.clear();
+  }
+
+  /** Closes everything that is open. A saved sign-in is kept for the next start. */
+  async close() {
     const signIn = this.#signIn;
     this.#takeIdle();
     this.#restored = Promise.resolve();
@@ -127,7 +134,6 @@ export class Session {
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
-    await this.#options.saved?.clear();
     // A read still under way keeps the old one, so nothing it adds outlives the sign-out.
     this.#plans = new Map();
     this.#loop = null;

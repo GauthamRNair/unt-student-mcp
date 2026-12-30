@@ -31,6 +31,8 @@ test("a saved Canvas sign-in is used after a restart, and only for Canvas", asyn
   const store = open();
   // Waits for the file, which is written in the background.
   while (!(await store.load())) await new Promise((resolve) => setTimeout(resolve, 20));
+  // What happens when the app quits.
+  await before.session.close();
 
   const after = setup(t, { saved: store });
   assert.deepEqual((await after.session.read(canvas(listCourses))).result, result);
