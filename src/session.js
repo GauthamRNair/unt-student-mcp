@@ -310,7 +310,6 @@ export class Session {
   async #signInTo(source, { signIn, saved }) {
     if (saved && source.signInDirectly && !this.#needBrowser.has(source.site)) {
       const { address, failed } = await this.#signInDirectly(source, { signIn, saved });
-      if (signIn.cancelled) throw new UntError("The sign-in was stopped.");
       const read = address && (await this.#readDirectly(source));
       if (read) return read;
       // Trying it again would only take longer, and with Duo it would ask the student twice.
@@ -356,6 +355,7 @@ export class Session {
     } finally {
       await http?.dispose().catch(() => {});
     }
+    if (signIn.cancelled) throw new UntError("The sign-in was stopped.");
     if (state === "asked again") throw loopOf(source);
     if (state === "sent" || state === "rejected") {
       throw this.#needsStudent(source, state === "sent" ? " The saved login was sent, but the site didn't answer as expected." : "");
