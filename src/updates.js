@@ -2,6 +2,8 @@ const REPOSITORY = "https://github.com/GauthamRNair/unt-student-mcp";
 const LATEST = `${REPOSITORY}/releases/latest`;
 const CHECK_EVERY_MS = 24 * 60 * 60_000;
 const REQUEST_MS = 10_000;
+// The first request of a process can hold everything else up for half a second.
+const QUIET_MS = 2_000;
 
 const numbers = (version) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
 
@@ -20,22 +22,26 @@ async function latestRelease() {
 }
 
 /**
- * Tells the user when a newer version is out. It looks when the first tool is
- * called and then once a day, and no call waits for it: if the answer from GitHub isn't there in time, the next call
- * brings the notice. Failing to look is never reported.
+ * Tells the user when a newer version is out. It looks after the first call and then once a day,
+ * once no tool has been busy for a moment, so that no call gets slower. The next call brings the
+ * notice. Failing to look is never reported.
  */
 export class Updates {
   #current;
   #how;
   #latest;
   #now;
+  #quiet;
   #checkedAt = -Infinity;
   #newer = null;
+  #busy = 0;
+  #timer;
 
-  constructor(current, { extension = false, latest = latestRelease, now = Date.now } = {}) {
+  constructor(current, { extension = false, latest = latestRelease, now = Date.now, quiet = QUIET_MS } = {}) {
     this.#current = current;
     this.#latest = latest;
     this.#now = now;
+    this.#quiet = quiet;
     this.#how = extension
       ? `download ${LATEST}/download/unt-student-mcp.mcpb and double-click it`
       : `run \`npm install --global git+${REPOSITORY}.git\` and restart the app`;
@@ -44,13 +50,21 @@ export class Updates {
   /** Wraps a tool, so that its next successful answer brings the notice. */
   wrap(tool) {
     return async (...args) => {
-      this.#check();
-      const result = await tool(...args);
-      if (this.#newer && !result.isError) {
-        result.content.push({ type: "text", text: this.#notice(this.#newer) });
-        this.#newer = null;
+      clearTimeout(this.#timer);
+      this.#busy += 1;
+      try {
+        const result = await tool(...args);
+        if (this.#newer && !result.isError) {
+          result.content.push({ type: "text", text: this.#notice(this.#newer) });
+          this.#newer = null;
+        }
+        return result;
+      } finally {
+        this.#busy -= 1;
+        if (!this.#busy && this.#now() - this.#checkedAt >= CHECK_EVERY_MS) {
+          this.#timer = setTimeout(() => this.#check(), this.#quiet).unref();
+        }
       }
-      return result;
     };
   }
 
@@ -62,7 +76,6 @@ export class Updates {
   }
 
   #check() {
-    if (this.#now() - this.#checkedAt < CHECK_EVERY_MS) return;
     this.#checkedAt = this.#now();
     this.#latest()
       .then((version) => {

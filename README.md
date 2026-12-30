@@ -151,7 +151,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 
 - You type your password into UNT's page. The server doesn't read it or save it, unless you choose to [save your login](#saving-your-login).
 - Session cookies and recent answers are kept in memory and are gone when the app quits, unless you turn on **Stay signed in to Canvas**. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
-- The first time you use it after starting the app, and then once a day, the server asks GitHub for the number of the latest version. Nothing about you is sent with it. You can [turn this off](#updates).
+- After you first use it in a session, and then once a day, the server asks GitHub for the number of the latest version. Nothing about you is sent with it. You can [turn this off](#updates).
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
 UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) (14.003) applies to anything you do with your account, including through this server.
