@@ -12,25 +12,32 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { fakeUnt, json, signInByHand, statement } from "../test/helpers/fake-unt.js";
 
 // How long each answer takes. "even" makes extra requests easy to see, and stays the same so results can be compared.
-// "india" is what the real sites took on 2026-12-30, signed in, from a laptop in India. "us" is an estimate: the same
-// times, less the difference one trip makes between India and a machine in Virginia (271, 242 and 227 ms, measured
-// signed out). Nobody has measured the signed-in sites from the US.
-const slowness = ({ canvas, front, statement, csv, myUnt }) => (host, path) => {
-  if (host === "unt.instructure.com") return canvas;
-  if (host === "my.unt.edu") return myUnt;
-  if (host !== "mealplans.unt.edu") return 100;
-  if (path.includes("format=csv")) return csv;
-  return path.startsWith("/statementdetail.php") ? statement : front;
+// The other two add the time that UNT's sites needed themselves, measured signed in on 2026-12-30, to one trip there and
+// back. The trip was measured from a laptop in India, and signed out from a machine in Iowa.
+const isLight = (path) => path.includes("exclude_response_fields");
+const serverTime = (host, path) => {
+  if (host === "my.unt.edu") return path.includes("ICAJAX") ? 479 : 606;
+  if (host === "mealplans.unt.edu") {
+    if (path.includes("format=csv")) return 50;
+    return path.startsWith("/statementdetail.php") ? 1680 : 605;
+  }
+  if (host !== "unt.instructure.com") return 100;
+  if (/\/assignments\b(?!=)/.test(path.split("?")[0])) return 2650;
+  if (path.includes("/assignment_groups")) return isLight(path) ? 1790 : 65;
+  if (path.includes("/users/self/todo")) return 175;
+  if (path.includes("/announcements")) return 77;
+  return /\/courses\/?(\?|$)/.test(path) ? 162 : 65;
 };
+const from = (trips) => (host, path) => serverTime(host, path) + (trips[host] ?? 0);
 export const NETWORKS = {
   even: { about: "100 ms for every answer", slow: 100 },
   us: {
-    about: "delays estimated for the US: Canvas 90 ms, meal plan 950 ms, statement 1,750 ms, its CSV 160 ms, myUNT 680 ms",
-    slow: slowness({ canvas: 90, front: 950, statement: 1750, csv: 160, myUnt: 680 }),
+    about: "the time each site needs itself, plus an estimated trip from the US (20 to 40 ms)",
+    slow: from({ "unt.instructure.com": 37, "mealplans.unt.edu": 40, "my.unt.edu": 22 }),
   },
   india: {
-    about: "delays measured from India: Canvas 360 ms, meal plan 1,200 ms, statement 2,000 ms, its CSV 400 ms, myUNT 910 ms",
-    slow: slowness({ canvas: 360, front: 1200, statement: 2000, csv: 400, myUnt: 910 }),
+    about: "the time each site needs itself, plus a trip from India (265 to 325 ms)",
+    slow: from({ "unt.instructure.com": 300, "mealplans.unt.edu": 324, "my.unt.edu": 265 }),
   },
 };
 const REPEATS = 2;
@@ -191,7 +198,7 @@ async function startup(root) {
 }
 
 /** One full run: start the server, sign in to each site, then repeat every tool. */
-export async function measure(root, { profile = false, network = "even" } = {}) {
+export async function measure(root, { profile = false, network = "even", repeats = REPEATS, onlyLive = false } = {}) {
   const load = (file) => import(pathToFileURL(resolve(root, "src", file)));
   const [{ Session }, { launchBrowser }, { createServer }] = await Promise.all(["session.js", "browser.js", "server.js"].map(load));
   const samples = [];
@@ -227,13 +234,18 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
       await inspector.post("Profiler.setSamplingInterval", { interval: 200 });
       await inspector.post("Profiler.start");
     }
-    for (let n = 0; n < REPEATS; n++) {
+    for (let n = 0; n < repeats; n++) {
       for (const [name, args] of network === "even" ? TOOLS : [...TOOLS, ...COURSEWORK]) {
         if (!available.has(name)) continue;
         const live = await timeCall(client, spans, [name, { ...args, fresh: true }]);
+        if (onlyLive) {
+          samples.push({ name, ...live });
+          continue;
+        }
         const recent = await timeCall(client, spans, [name, args]);
         samples.push({ name, ...live }, { name: `${name}, asked again`, ...recent });
       }
+      if (onlyLive) continue;
       const together = TOOLS.slice(-5).map(([name, args]) => [name, { ...args, fresh: true }]);
       samples.push({ name: "Five Canvas calls at once", ...(await timeCall(client, spans, ...together)) });
       if (network !== "even") {

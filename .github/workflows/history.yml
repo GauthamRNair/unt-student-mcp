@@ -1,0 +1,43 @@
+name: Speed history
+on:
+  push:
+    branches: [speed-history]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        versions:
+          - v0.1.0=3706df8e3b31cd31a01e35f8ee983d712cc2868c 8=c56415c 16=5dfc17f 23=8b93f2a74f278de988912db02c2a1c5c28a0b244
+          - 3=e38a962 9=e091c63 18=77f4665 24=81217e90e53eb7e69ddcaf6cd7777d913a835afe
+          - 4=6032ff9 10=b2d6984 19=661587d
+          - 5=2cb1a04 11=f61e777 20=55aae38
+          - 6=5515899 14=e261bfe 21=44a2b06
+          - 7=3edcefc 15=685637a 22=a5f40d3ecdca3555ace568f957e01cd388cc9658
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: |
+          for version in $VERSIONS; do
+            git worktree add "$RUNNER_TEMP/v${version%%=*}" "${version#*=}"
+            npm ci --prefix "$RUNNER_TEMP/v${version%%=*}"
+            args="$args ${version%%=*}=$RUNNER_TEMP/v${version%%=*}"
+          done
+          node bench/history.js "$PWD/history-$INDEX.json" $args
+        env:
+          VERSIONS: ${{ matrix.versions }}
+          INDEX: ${{ strategy.job-index }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: history-${{ strategy.job-index }}
+          path: history-*.json
