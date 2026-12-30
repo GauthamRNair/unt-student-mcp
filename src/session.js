@@ -49,6 +49,8 @@ export class Session {
   #browsers = new Set();
   // Sends requests with the session cookies, for sites that can be read without a browser.
   #http = null;
+  // What each kind of call requested last time. Holds addresses, not answers.
+  #plans = new Map();
   // The hidden browser, while it waits for the next read.
   #idle = null;
   #options;
@@ -113,6 +115,7 @@ export class Session {
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
+    this.#plans.clear();
     this.#loop = null;
   }
 
@@ -165,7 +168,7 @@ export class Session {
     try {
       const http = await connection.ready;
       const value = await Promise.race([
-        source.readDirectly(http),
+        source.readDirectly(http, this.#plans),
         sleep(readTimeout + grace, null, { ref: false }).then(() => {
           throw tooLong;
         }),

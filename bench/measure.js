@@ -1,6 +1,8 @@
 // Times one copy of the server against the stand-in sites.
 import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { Session as Inspector } from "node:inspector/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
@@ -37,6 +39,20 @@ const canvasData = {
   "/api/v1/users/self/todo": json(many(10, (id) => ({ type: "submitting", assignment: { name: `Example ${id}` } }))),
   "/api/v1/announcements": json(many(10, (id) => ({ context_code: "course_10", title: `Example ${id}`, message: "Hello" }))),
 };
+
+// A student's real mix: 24 courses, of which Canvas lists 14 by id only, and four classes this term.
+const inDays = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
+const thisTerm = { name: "This term", start_at: inDays(-60), end_at: inDays(60) };
+const past = { name: "Past term", start_at: inDays(-400), end_at: inDays(-300) };
+const ids = many(24, (n) => 100 + n);
+const realCourses = {
+  "/api/v1/courses": json(ids.map((id, n) => (n < 10 ? { id, name: `Example ${id}`, term: n < 4 ? thisTerm : past } : { id }))),
+  ...Object.fromEntries(ids.slice(10).map((id) => [`/api/v1/courses/${id}`, json({ id, name: `Example ${id}`, term: past })])),
+  ...Object.fromEntries(ids.slice(0, 4).map((id) => [`/api/v1/courses/${id}/assignments`, canvasData["/api/v1/courses/10/assignments"]])),
+};
+const COURSEWORK = [["get_whats_due"], ["get_changes"]];
+// get_changes saves the time of the last check. Keep that away from the real one.
+process.env.UNT_DATA_DIR = mkdtempSync(join(tmpdir(), "unt-bench-"));
 
 // The first call to each site includes its sign-in.
 const FIRST = { get_meal_plan: "Meal plan", get_class_schedule: "myUNT", list_courses: "Canvas" };
@@ -152,7 +168,7 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
   samples.push({ name: "Server start", ms, phases: {} }, { name: "Server memory", megabytes: memory });
 
   const { spans, launch, connect } = recorder();
-  const unt = fakeUnt({ slow: NETWORKS[network].slow, canvas: canvasData });
+  const unt = fakeUnt({ slow: NETWORKS[network].slow, canvas: network === "even" ? canvasData : { ...canvasData, ...realCourses } });
   const session = new Session({
     launch: launch(launchBrowser),
     connect: connect(unt.connect),
@@ -180,7 +196,7 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
       await inspector.post("Profiler.start");
     }
     for (let n = 0; n < REPEATS; n++) {
-      for (const [name, args] of TOOLS) {
+      for (const [name, args] of network === "even" ? TOOLS : [...TOOLS, ...COURSEWORK]) {
         if (!available.has(name)) continue;
         const live = await timeCall(client, spans, [name, { ...args, fresh: true }]);
         const recent = await timeCall(client, spans, [name, args]);

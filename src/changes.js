@@ -1,4 +1,4 @@
-import { breakNote, termWork } from "./coursework.js";
+import { breakNote, currentCourses, termWork } from "./coursework.js";
 import { toCentral } from "./dates.js";
 
 const DAY_MS = 86_400_000;
@@ -9,15 +9,17 @@ const FIRST_LOOK_DAYS = 7;
 /** This term's assignments and recent announcements, with the time the reading began. */
 export async function activity(api) {
   const readAt = Date.now();
-  const work = await termWork(api);
-  if (!work.length) return { readAt, work, announcements: [] };
+  const courses = await currentCourses(api);
+  if (!courses.length) return { readAt, work: [], announcements: [] };
+  const day = (time) => new Date(time).toISOString().slice(0, 10);
   const query = new URLSearchParams({
-    start_date: new Date(readAt - MAX_DAYS * DAY_MS).toISOString(),
-    end_date: new Date(readAt + DAY_MS).toISOString(),
+    start_date: day(readAt - (MAX_DAYS + 1) * DAY_MS),
+    end_date: day(readAt + 2 * DAY_MS),
     per_page: "50",
   });
-  work.forEach(({ id }) => query.append("context_codes[]", `course_${id}`));
-  return { readAt, work, announcements: await api.get(`/api/v1/announcements?${query}`) };
+  courses.forEach(({ id }) => query.append("context_codes[]", `course_${id}`));
+  const [work, announcements] = await Promise.all([termWork(api, courses), api.get(`/api/v1/announcements?${query}`)]);
+  return { readAt, work, announcements };
 }
 
 const time = (date) => (date ? Date.parse(date) : 0);
