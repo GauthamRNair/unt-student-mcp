@@ -59,10 +59,11 @@ const nodes = assignments.map((a) => ({
   dueAt: a.due_at,
   pointsPossible: a.points_possible,
   assignmentGroup: { _id: String(a.assignment_group_id), name: `Group ${a.assignment_group_id}`, groupWeight: 25 },
-  submissionsConnection: { nodes: [{ score: a.submission.score, state: a.submission.workflow_state }] },
 }));
+const own = assignments.map(({ id, submission }) => ({ assignmentId: String(id), score: submission.score, state: submission.workflow_state }));
+const whole = { hasNextPage: false };
 const canvasData = {
-  "/api/graphql": json({ data: { course: { assignmentsConnection: { pageInfo: { hasNextPage: false }, nodes } } } }),
+  "/api/graphql": json({ data: { course: { assignmentsConnection: { pageInfo: whole, nodes }, submissionsConnection: { pageInfo: whole, nodes: own } } } }),
   "/api/v1/courses/10/assignments": json(assignments),
   "/api/v1/courses/10/assignment_groups": json(
     many(4, (id) => ({ id, name: `Group ${id}`, group_weight: 25, rules: {}, assignments: assignments.filter((a) => a.assignment_group_id === id) }))
