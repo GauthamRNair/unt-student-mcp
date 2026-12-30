@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "unt-student-mcp",
   "display_name": "UNT Student (unofficial)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check your UNT classes, Canvas coursework and meal plan balance.",
-  "long_description": "Reads your Canvas courses and assignments, class schedule, and meal plan balance and transactions. You sign in to UNT yourself in a browser window; your password is never read or stored by the extension. Unofficial, and not affiliated with or approved by the University of North Texas or Instructure.",
+  "long_description": "Reads your Canvas courses and assignments, class schedule, and meal plan balance and transactions. You sign in to UNT yourself in a browser window, and the extension doesn't read or store your password unless you choose to save your login. Unofficial, and not affiliated with or approved by the University of North Texas or Instructure.",
   "author": {
     "name": "GauthamRNair",
     "url": "https://github.com/GauthamRNair"
@@ -93,7 +93,7 @@
     "keep_canvas_sign_in": {
       "type": "boolean",
       "title": "Stay signed in to Canvas (Windows)",
-      "description": "Saves the Canvas session on this computer, encrypted for your Windows account, so quitting the app doesn't end it. Canvas still decides how long it lasts. Your password is never saved.",
+      "description": "Saves the Canvas session on this computer, encrypted for your Windows account, so quitting the app doesn't end it. Canvas still decides how long it lasts. Your password isn't part of it.",
       "default": false,
       "required": false
     }

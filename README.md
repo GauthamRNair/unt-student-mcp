@@ -68,11 +68,11 @@ The first time you ask for something, a browser window opens on UNT's own sign-i
 
 You will be asked again after you quit the app or when UNT ends the session.
 
-On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. Your password is never saved, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
+On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. It doesn't include your password, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
 
 ### Saving your login
 
-myUNT and the meal plan site end every session after a short time. On Windows, you can save your UNT login so that the server signs in to those two for you:
+myUNT and the meal plan site end every session after a short time. On Windows, you can save your UNT login so that the server signs in to those two for you. This takes one command, which comes with the `npm install` command [above](#other-apps). The Claude Desktop extension uses the same saved login:
 
 ```
 unt-student-mcp --save-login
