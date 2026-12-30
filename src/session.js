@@ -52,7 +52,7 @@ export class Session {
   #browsers = new Set();
   // Sends requests with the session cookies, for sites that can be read without a browser.
   #http = null;
-  // What each kind of call requested last time. Holds addresses, not answers.
+  // What sources need to know to read faster next time, such as what a call requested. Emptied by signing out.
   #plans = new Map();
   // The hidden browser, while it waits for the next read.
   #idle = null;
@@ -243,9 +243,12 @@ export class Session {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
       this.#forgetHttp();
-      const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
       const address = (await source.findAddress?.(page)) ?? page.url();
-      this.#signedIn.set(source.name, { address, value, reader: source.createReader, agreed });
+      // A source that has to match the browser is compared with its own last answer, not with
+      // another kind of read of the same site.
+      const last = this.#signedIn.get(source.name);
+      const compared = last && !source.checkDirect ? { value: last.value, reader: last.reader } : { value, reader: source.createReader };
+      this.#signedIn.set(source.name, { address, agreed: last?.agreed ?? false, ...compared });
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
@@ -333,7 +336,7 @@ export class Session {
   async #poll(page, source, { headless, deadline }) {
     const site = hostOf(source.url);
     const last = this.#signedIn.get(source.name);
-    const read = source.createReader(last?.value);
+    const read = source.createReader(last?.value, this.#plans);
     let awaySince = null;
     // Goes from start to asked, submitted, returned and away. Redirects alone can't
     // show a loop: Canvas passes through its own site on the way to the login page.

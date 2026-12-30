@@ -67,7 +67,7 @@ jobs:
             echo
             cat "$RUNNER_TEMP/dist-real.md"
             echo
-            echo "The delays were measured signed out on a connection that was already open. Signed-in pages can take longer."
+            echo "The delays for India were measured on the real sites, signed in. The ones for the US are estimates."
             echo
             echo "Identical code can differ by up to 10% here. A first call can also jump by 500 ms, because sign-in pages are checked every half second. The [full report]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) is attached to the run."
           } > "$RUNNER_TEMP/comment.md"

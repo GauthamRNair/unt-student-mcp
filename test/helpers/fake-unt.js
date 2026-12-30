@@ -43,9 +43,16 @@ const statementRow = (when, description, amount, balance) => `<tr role="row">
 const longDate = (date) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "2-digit" });
 
-/** A statement page. `rows` are [when, description, amount, balance], newest first. */
-export const statement = ({ name = "Flex MP", start, end, opening = "0.00", closing, rows }) =>
-  page(`<h2>Account Activity</h2><span><strong>${longDate(start)}</strong> thru <strong>${longDate(end)}</strong></span>
+const csvTime = (when) => {
+  const [, month, day, year, hour, minute, half] = /^(\w+) (\d+), (\d+) (\d+):(\d+)([AP])M$/.exec(when);
+  const date = new Date(`${month} ${day}, ${year} ${hour}:${minute} ${half}M UTC`);
+  return date.toISOString().slice(0, 19).replace("T", " ");
+};
+const csvOf = (rows) =>
+  ["Date,Description,Amount,Balance", ...rows.map(([when, what, ...amounts]) => [csvTime(when), /[",]/.test(what) ? `"${what.replaceAll('"', '""')}"` : what, ...amounts].join(","))].join("\n");
+
+/** A statement page, with its CSV. `rows` are [when, description, amount, balance], newest first. */
+export const statement = ({ name = "Flex MP", start, end, opening = "0.00", closing, rows }) => ({ csv: csvOf(rows), ...page(`<h2>Account Activity</h2><span><strong>${longDate(start)}</strong> thru <strong>${longDate(end)}</strong></span>
     <div class="jsa_summary"><h3>Account Summary</h3><ul><li><span>Account Holder:</span> Example Student</li>
     <li><span>Account Name:</span> ${name}</li><li><span>Account Number:</span> XXXX0000</li>
     <li><span>Current Balance:</span> ${closing}</li></ul>
@@ -54,7 +61,7 @@ export const statement = ({ name = "Flex MP", start, end, opening = "0.00", clos
     <tr role="row"><th role="rowheader">Your ending balance is:</th><td role="cell" class="jsa_total amount">${closing}</td></tr></tbody></table></div>
     <h2>Transactions</h2><table class="jsa_transactions" role="table"><caption class="sr-only"><h2>Transactions</h2></caption><tbody>
     <tr role="row" class="jsa_table-headers"><th scope="col">Date/Time</th><th scope="col">Description</th><th scope="col">Amount</th><th scope="col">Balance</th></tr>
-    ${rows.map((row) => statementRow(...row)).join("")}</tbody></table>`);
+    ${rows.map((row) => statementRow(...row)).join("")}</tbody></table>`) });
 
 export const flexRows = [
   ["Mar 2, 2030 07:47AM", "Example Cafe 02", "-4.95", "383.05"],
@@ -149,7 +156,7 @@ const assertion = page(`
  *   expired    every session has ended until the next sign-in
  *   down       host that answers 503
  *   offline    host that can't be reached
- *   slow       milliseconds before each page answers, or a function that gives them for a host
+ *   slow       milliseconds before each page answers, or a function that gives them for a host and path
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
@@ -162,8 +169,8 @@ export function fakeUnt(site = {}) {
   const direct = [];
   let justSignedIn = false;
 
-  const delay = async (host) => {
-    const wait = typeof site.slow === "function" ? site.slow(host) : site.slow;
+  const delay = async (host, path) => {
+    const wait = typeof site.slow === "function" ? site.slow(host, path) : site.slow;
     if (wait) await sleep(wait);
   };
 
@@ -191,11 +198,13 @@ export function fakeUnt(site = {}) {
         if (!signedIn("plan") || !url.searchParams.get("skey")) return signedOutPlan;
         if (url.pathname === "/statementnew.php") return site.statementMenu ?? statementMenu;
         const period = { start: url.searchParams.get("startdate"), end: url.searchParams.get("enddate") };
-        if (site.statement) return site.statement(period);
+        const asked = (answer) =>
+          url.searchParams.get("format") === "csv" && answer.csv !== undefined ? { contentType: "text/csv;charset=UTF-8", body: answer.csv } : answer;
+        if (site.statement) return asked(site.statement(period));
         if (url.searchParams.get("acct") === "7") {
-          return statement({ ...period, name: "Meal Swipes", opening: "10", closing: "9", rows: [["Mar 1, 2030 08:00AM", "Example Hall", "-1", "9"]] });
+          return asked(statement({ ...period, name: "Meal Swipes", opening: "10", closing: "9", rows: [["Mar 1, 2030 08:00AM", "Example Hall", "-1", "9"]] }));
         }
-        return statement({ ...period, closing: "383.05", rows: flexRows });
+        return asked(statement({ ...period, closing: "383.05", rows: flexRows }));
       }
       if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
         justSignedIn = !site.loop;
@@ -249,7 +258,7 @@ export function fakeUnt(site = {}) {
 
   // Requests made without a browser go over real HTTP to this computer, so their cost is real too.
   const server = createServer(async (incoming, answer) => {
-    await delay(incoming.headers["x-site"]);
+    await delay(incoming.headers["x-site"], incoming.url);
     const response = respond({
       url: () => `https://${incoming.headers["x-site"]}${incoming.url}`,
       method: () => incoming.method,
@@ -289,7 +298,8 @@ export function fakeUnt(site = {}) {
     connect,
     prepare: (context) =>
       context.route("**/*", async (route) => {
-        await delay(new URL(route.request().url()).host);
+        const { host, pathname, search } = new URL(route.request().url());
+        await delay(host, pathname + search);
         const response = respond(route.request());
         await (response ? route.fulfill(response) : route.abort("connectionrefused"));
       }),
