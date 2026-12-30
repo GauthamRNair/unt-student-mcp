@@ -71,6 +71,7 @@ if (flag === "--help") {
     canvasLogin: process.platform === "win32" ? savedCanvasLogin() : null,
   });
   stopWithClient(session);
-  const canvas = process.env.UNT_CANVAS !== "false";
+  // Someone who turned Canvas off must not get it because of how they wrote it.
+  const canvas = !/^\s*(false|0|off|no)\s*$/i.test(process.env.UNT_CANVAS ?? "");
   await createServer(session, { canvas }).connect(new StdioServerTransport());
 }
