@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "unt-student-mcp",
   "display_name": "UNT Student (unofficial)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check your UNT classes, Canvas coursework and meal plan balance.",
   "long_description": "Reads your Canvas courses and assignments, class schedule, and meal plan balance and transactions. You sign in to UNT yourself in a browser window; your password is never read or stored by the extension. Unofficial, and not affiliated with or approved by the University of North Texas or Instructure.",
   "author": {
