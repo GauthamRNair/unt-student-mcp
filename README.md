@@ -64,9 +64,12 @@ To update later, run the `npm install` command again.
 
 ## Signing in
 
-The first time you ask for something, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself. Canvas, myUNT and the meal plan site have separate sign-ins, so each one asks the first time you use it.
+There are two ways to sign in, and asking a question never opens a window by itself:
 
-You will be asked again after you quit the app or when UNT ends the session.
+- **By hand:** if a sign-in is needed, your AI app asks whether you want to sign in now. If you say yes, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself.
+- **With a saved login (Windows):** the server signs in for you in a hidden browser, and nothing shows on your screen. See [Saving your login](#saving-your-login).
+
+Canvas, myUNT and the meal plan site have separate sign-ins. Each is needed again after you quit the app or when UNT ends the session.
 
 On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. It doesn't include your password, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
 
@@ -78,7 +81,7 @@ myUNT and the meal plan site end every session after a short time. On Windows, y
 unt-student-mcp --save-login
 ```
 
-Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only filled in on `sso.unt.edu` and `my.unt.edu`, in a minimized browser window. If Duo asks for something, the window appears and waits for you.
+Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only filled in on `sso.unt.edu` and `my.unt.edu`, in a hidden browser. If UNT wants a Duo approval, the request comes to your phone, and the answer says so. If the server can't get past a page, it tells you, and you can sign in by hand.
 
 UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes every saved login.
 
@@ -108,6 +111,7 @@ On macOS and Linux you always sign in yourself.
 | `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
 | `correct_whats_due` | Your saved corrections for one course. Canvas itself doesn't change |
 | `canvas_get` | Any other read-only path in the [Canvas REST API](https://developerdocs.instructure.com/services/canvas) |
+| `sign_in` | Nothing. Opens a window to sign in by hand, if you agree |
 | `sign_out` | Nothing. Forgets the current session |
 
 Asking the same thing again within 5 minutes uses the last answer, and says when it was read. If that answer is over a minute old, the server also reads the site again in the background for next time. Ask for the latest, and your assistant can set `fresh` to read the site right away.
@@ -142,7 +146,7 @@ UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to a
 
 **The browser doesn't respond.** If Chrome starts but hangs, the server switches to Edge. If neither responds, restart the computer.
 
-**The server runs on a computer without a screen.** That isn't supported yet, because you need to see the sign-in window.
+**The server runs on a computer without a screen.** That isn't supported yet, because signing in by hand needs a window.
 
 **myUNT doesn't load.** It is often down for maintenance in the evening and at weekends. Try again later.
 

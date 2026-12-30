@@ -106,6 +106,7 @@ for (const key of wanted.length ? wanted : Object.keys(checks)) {
   windows = 0;
   try {
     begin(name, "reading. A sign-in window opens if one is needed");
+    await session.signIn(source);
     const summary = summarize(await session.read(source));
     begin(name, `${summary}. Checking that the session is kept`);
     started = 0;

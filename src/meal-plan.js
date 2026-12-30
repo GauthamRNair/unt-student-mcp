@@ -48,6 +48,7 @@ const isIncomplete = ({ balance, transactions }) =>
 
 export const mealPlan = {
   name: "UNT Meal Plans",
+  site: "meal_plan",
   url: `${HOME}/login.php?cid=338`,
   // Where a saved login may be filled in, and the names of the fields there.
   login: { origin: "https://sso.unt.edu", user: "j_username", password: "j_password", button: 'button[name="_eventId_proceed"]' },

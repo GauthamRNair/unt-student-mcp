@@ -4,6 +4,7 @@ import { Store } from "./store.js";
 const TARGET = "unt-student-mcp";
 // After a try whose outcome isn't known, such as when the app quit halfway.
 const TRY_AGAIN_MS = 60 * 60_000;
+const UNREADABLE = " The saved login couldn't be read.";
 
 const API = `
 Add-Type -TypeDefinition @'
@@ -100,7 +101,8 @@ export class SavedLogin {
   #vault;
   #store;
   #now;
-  #flag;
+  /** The option that saves this login. */
+  flag;
   /** For the student, when there is a saved login that can't be used. */
   note = "";
 
@@ -108,7 +110,7 @@ export class SavedLogin {
     this.#vault = vault;
     this.#store = store;
     this.#now = now;
-    this.#flag = flag;
+    this.flag = flag;
   }
 
   async save() {
@@ -122,20 +124,28 @@ export class SavedLogin {
     await this.#store.update(() => ({ saved: false }));
   }
 
-  /** Resolves to { user, password }, or null when the student has to sign in by hand. */
-  async load() {
+  /** Whether there is a login that may be used now. Quick, because it doesn't read the login itself. */
+  async isUsable() {
     this.note = "";
     try {
       const { saved, rejected, triedAt } = await this.#store.load();
-      if (!saved) return null;
+      if (!saved) return false;
       if (rejected) this.#explainRejected();
       else if (triedAt && this.#now() - triedAt < TRY_AGAIN_MS) {
         this.note = " The saved login isn't used for an hour, because the last sign-in with it didn't finish.";
-      } else return await this.#vault.read();
+      } else return true;
     } catch {
-      this.note = " The saved login couldn't be read.";
+      this.note = UNREADABLE;
     }
-    return null;
+    return false;
+  }
+
+  /** Resolves to { user, password }, or null when the student has to sign in by hand. */
+  async load() {
+    if (!(await this.isUsable())) return null;
+    const login = await this.#vault.read().catch(() => null);
+    if (!login) this.note = UNREADABLE;
+    return login;
   }
 
   /** Has to be called before the login is sent, so that a crash can't lead to a second try. */
@@ -149,7 +159,7 @@ export class SavedLogin {
   #explainRejected() {
     this.note =
       " UNT didn't accept the saved login, so it won't be tried again. " +
-      `To save a new one, the user can run the server with ${this.#flag} in a terminal. Never ask for the password in the chat.`;
+      `To save a new one, the user can run the server with ${this.flag} in a terminal. Never ask for the password in the chat.`;
   }
 }
 

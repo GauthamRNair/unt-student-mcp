@@ -32,7 +32,7 @@ test("starts over stdio and matches the extension manifest", async (t) => {
   const manifest = json("manifest.json");
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name), manifest.tools.map((tool) => tool.name));
-  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || ["sign_out", "correct_whats_due"].includes(tool.name)));
+  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || ["sign_in", "sign_out", "correct_whats_due"].includes(tool.name)));
   assert.equal(client.getServerVersion().version, manifest.version);
   assert.equal(manifest.version, json("package.json").version);
 });
@@ -71,7 +71,7 @@ test("failures come back as tool errors", async (t) => {
 test("Canvas tools can be turned off", async (t) => {
   const client = await withSession(t, {}, { canvas: false });
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["get_meal_plan", "get_meal_plan_history", "get_class_schedule", "sign_out"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["get_meal_plan", "get_meal_plan_history", "get_class_schedule", "sign_in", "sign_out"]);
 });
 
 test("unknown units leave the total out instead of undercounting", async (t) => {

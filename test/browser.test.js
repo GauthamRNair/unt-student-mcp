@@ -29,7 +29,7 @@ test("a browser that starts but never opens a page is replaced", async (t) => {
   });
   t.after(() => session.signOut());
   // Reaching the site's own error shows that the second browser works.
-  await assert.rejects(session.read(mealPlan), /having problems \(HTTP 503\)/);
+  await assert.rejects(session.signIn(mealPlan), /having problems \(HTTP 503\)/);
   assert.deepEqual(events, ["closed", "stalled"]);
 });
 

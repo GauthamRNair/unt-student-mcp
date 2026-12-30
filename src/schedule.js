@@ -155,6 +155,7 @@ function createReader(last) {
 
 export const classSchedule = {
   name: "myUNT",
+  site: "myunt",
   url: CLASSES,
   // Signed-out visitors get a public version of the class page, which takes long and has no login form.
   signInUrl: LOGIN,

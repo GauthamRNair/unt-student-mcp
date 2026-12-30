@@ -44,17 +44,6 @@ async function withFastClose(browser, name) {
   };
 }
 
-/** Minimizes a sign-in window, or shows it again. It stays as it is if the browser can't do that. */
-export async function showWindow(page, shown) {
-  try {
-    const devtools = await page.context().newCDPSession(page);
-    const { windowId } = await devtools.send("Browser.getWindowForTarget");
-    await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: shown ? "normal" : "minimized" } });
-    if (shown) await page.bringToFront();
-    await devtools.detach();
-  } catch {}
-}
-
 /**
  * Opens `to` in place of a page that the site leads to, before that page is requested. Only the
  * first time, so a site that insists on the page gets its way. If the browser can't do that,

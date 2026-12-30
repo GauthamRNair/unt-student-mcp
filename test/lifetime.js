@@ -24,7 +24,7 @@ const sites = new Map();
 for (const source of [canvas(async () => true), classSchedule, mealPlan]) {
   say(`${source.name}: sign in when the window opens`);
   try {
-    await session.read(source);
+    await session.signIn(source);
     sites.set(source.name, { source, kept: 0 });
     say(`${source.name}: signed in`);
   } catch (error) {
