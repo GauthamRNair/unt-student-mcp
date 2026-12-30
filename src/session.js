@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
+import { launchBrowser, NO_RESPONSE, passOver, showWindow } from "./browser.js";
+import { openHttp } from "./direct.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 import { MicrosoftLogin } from "./microsoft-login.js";
 import { openPage, whyUnreachable } from "./open.js";
@@ -46,8 +47,8 @@ const close = (target) =>
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
  * findAddress can give the address to read directly, if it isn't the page's own.
- * A sign-in window starts at signInUrl, if there is one. afterSignIn makes requests that
- * the site is slow to answer the first time, so that later reads don't wait for them.
+ * A sign-in window starts at signInUrl, if there is one. passOver names a page
+ * that isn't needed on the way, and the address to open instead.
  * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  * Canvas signs in at Microsoft, with a login of its own.
  */
@@ -56,8 +57,6 @@ export class Session {
   // Where each signed-in site was last read.
   #signedIn = new Map();
   #signIn = null;
-  // What is still being requested after a sign-in, by site.
-  #following = new Map();
   #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
@@ -74,11 +73,7 @@ export class Session {
   constructor(options = {}) {
     this.#options = {
       launch: launchBrowser,
-      // Loaded when it is first needed, so that the server starts sooner.
-      connect: async (storageState) => {
-        const { request } = await import("playwright-core");
-        return request.newContext({ storageState, userAgent: "unt-student-mcp" });
-      },
+      connect: openHttp,
       prepare: async () => {},
       // A SavedSignIn, if the student wants to stay signed in to Canvas after quitting.
       saved: null,
@@ -150,7 +145,6 @@ export class Session {
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
-    this.#following.clear();
     // A read still under way keeps the old one, so nothing it adds outlives the sign-out.
     this.#plans = new Map();
     this.#loop = null;
@@ -170,7 +164,6 @@ export class Session {
     if (this.#isSaved(source)) await (this.#restored ??= this.#restore(source));
     const signingIn = this.#signIn?.source.name === source.name;
     if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
-      await this.#following.get(source.name);
       const result = await this.#readDirectly(source);
       if (result) return { result };
     }
@@ -272,35 +265,13 @@ export class Session {
   }
 
   #startSignIn(source) {
-    const result = this.#visit(source, { headless: false })
-      .then((value) => {
-        this.#follow(source);
-        return value;
-      })
-      .finally(() => {
-        this.#signIn = null;
-      });
+    const result = this.#visit(source, { headless: false }).finally(() => {
+      this.#signIn = null;
+    });
     result.catch((error) => {
       if (error instanceof SignInLoop) this.#loop = { name: source.name, error };
     });
     this.#signIn = { source, result };
-  }
-
-  // Nothing depends on this. If it fails, the next read makes the same request and explains the problem.
-  #follow(source) {
-    const last = this.#signedIn.get(source.name);
-    if (!source.afterSignIn || !last) return;
-    const connection = (this.#http ??= { ready: this.#options.connect(this.#cookies), reads: 0 });
-    connection.reads += 1;
-    const following = connection.ready
-      .then((http) => source.afterSignIn(http, { plans: this.#plans, address: last.address }))
-      .catch(() => {})
-      .finally(() => {
-        connection.reads -= 1;
-        if (this.#http !== connection) this.#closeHttp(connection);
-        if (this.#following.get(source.name) === following) this.#following.delete(source.name);
-      });
-    this.#following.set(source.name, following);
   }
 
   async #visit(source, { headless }) {
@@ -449,6 +420,7 @@ export class Session {
       if (signIn === "returned" && frame === page.mainFrame() && hostOf(frame.url()) !== site) signIn = "away";
     });
 
+    if (source.passOver) await passOver(page, source.passOver);
     const reopened = headless && source.reopen && last?.address;
     await this.#open(page, source, reopened || (!headless && source.signInUrl) || source.url);
     while (Date.now() < deadline) {

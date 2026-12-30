@@ -1,6 +1,17 @@
+import dns from "node:dns";
 import { SignInRequired } from "./errors.js";
 
 const REQUEST_MS = 15_000;
+
+/** Opens an HTTP client with the session's cookies. */
+export async function openHttp(storageState) {
+  // Many networks have IPv6 addresses that lead nowhere. Playwright tries those first and waits
+  // 5 seconds for each new connection before it tries IPv4. A site without IPv4 still works.
+  dns.setDefaultResultOrder("ipv4first");
+  // Loaded when it is first needed, so that the server starts sooner.
+  const { request } = await import("playwright-core");
+  return request.newContext({ storageState, userAgent: "unt-student-mcp" });
+}
 
 /**
  * Requests a page without a browser and resolves to its HTML. It follows up to `redirects`

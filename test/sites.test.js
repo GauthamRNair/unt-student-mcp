@@ -45,7 +45,7 @@ test("schedule: reads classes, sections and notices", async (t) => {
   });
   assert.deepEqual(notices, [{ class_number: "1002", text: "Class removed: EXAM 1000 was removed." }]);
   const opened = new Set(unt.visited.map((path) => path.split("/").pop()));
-  assert.deepEqual([...opened].sort(), ["", "NUI_FRAMEWORK.PT_LANDINGPAGE.GBL", "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL"]);
+  assert.deepEqual([...opened].sort(), ["", "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL", "SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL"]);
 });
 
 test("schedule: a term without classes is an empty list", async (t) => {
@@ -99,7 +99,6 @@ test("meal plan: read without a browser once that gives the same as the browser"
   const balance = async () => (await session.read(mealPlan))[0].balance;
   unt.site.mealPlan = plan(10);
   assert.equal(await balance(), 10);
-  await unt.followed();
   // The first answer without a browser differs from the last one, so the browser checks it.
   unt.site.mealPlan = plan(9);
   let pages = unt.visited.length;
@@ -181,7 +180,6 @@ test("meal plan: with one account, later reads use the statement's CSV", async (
   showFront();
   const first = await session.read(mealPlan);
   assert.equal(first[0].balance, 95);
-  await unt.followed();
   const direct = () => unt.direct.length;
   let before = direct();
   assert.deepEqual(await session.read(mealPlan), first);

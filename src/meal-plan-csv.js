@@ -71,27 +71,6 @@ export async function readCsv(http, front, { acct, start, end }) {
   return text === null ? null : parseStatementCsv(text);
 }
 
-const MENU = "statement menu";
-
-/**
- * The account numbers on the statement menu, which takes the site several seconds. It is read
- * once an hour for each sign-in, and reads at the same time share one request. Resolves to an
- * empty list if the menu can't be read, and then the next read asks again.
- */
-export async function accountsOnMenu(memory, front, get) {
-  const known = memory.get(MENU);
-  if (known?.front === front && Date.now() - known.readAt < CHECKED_MS) {
-    const ids = await known.ids;
-    if (ids) return ids;
-  }
-  const ids = get(planAddress(front, "statementnew.php", {})).then(accountsIn, () => null);
-  const entry = { front, ids, readAt: Date.now() };
-  memory.set(MENU, entry);
-  const found = await ids;
-  if (!found && memory.get(MENU) === entry) memory.delete(MENU);
-  return found ?? [];
-}
-
 /** Remembers a list that was read from the page. `memory` is emptied when the user signs out. */
 export function remember(memory, key, value) {
   const checked = memory.get("checked statements") ?? new Map();

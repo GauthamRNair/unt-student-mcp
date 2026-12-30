@@ -3,7 +3,7 @@ import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 import { mealPlan, readAccounts } from "./meal-plan.js";
-import { accountsIn, accountsOnMenu, cents, countNew, planAddress, readCsv, recall, remember, USUAL_ACCOUNT } from "./meal-plan-csv.js";
+import { accountsIn, cents, countNew, planAddress, readCsv, recall, remember, USUAL_ACCOUNT } from "./meal-plan-csv.js";
 
 const REQUEST_MS = 15_000;
 // More than any student has. Keeps a page full of numbers from turning into many requests.
@@ -46,11 +46,11 @@ const openStatement = async ({ address, get, period: { start, end } }, acct) =>
  * Finds the accounts and reads the statement of each. `front` is the page with the
  * balances, and `get` resolves to the HTML of an address.
  */
-async function readStatements({ address, front, get, period, memory }) {
+async function readStatements({ address, front, get, period }) {
   const statement = (acct) => openStatement({ address, get, period }, acct);
   // The front page may mention only some accounts, and the statement menu the rest.
-  const [page, menu] = await Promise.all([front, accountsOnMenu(memory, address, get)]);
-  const ids = [...new Set([...accountsIn(page), ...menu])].slice(0, MAX_ACCOUNTS);
+  const [page, menu] = await Promise.all([front, get(planAddress(address, "statementnew.php", {})).catch(() => "")]);
+  const ids = [...new Set([...accountsIn(page), ...accountsIn(menu)])].slice(0, MAX_ACCOUNTS);
   if (ids.length) {
     const found = (await Promise.all(ids.map(statement))).map((answer, i) => ({ id: ids[i], answer }));
     // A number that only looked like an account opens a page without a statement.
@@ -161,7 +161,7 @@ export const mealPlanHistory = (period) => ({
     if (continued) return continued;
     const get = (url) => getPage(http, mealPlan.name, url);
     const front = get(address);
-    const [html, found] = await Promise.all([front, readStatements({ address, front, get, period, memory: plans })]);
+    const [html, found] = await Promise.all([front, readStatements({ address, front, get, period })]);
     const balances = readAccounts(html).length;
     const answer = toAnswer(found.statements, balances, period);
     // Balances that don't add up may mean that the browser sees more.
@@ -181,7 +181,7 @@ export const mealPlanHistory = (period) => ({
         if (failed) throw new UntError(`Could not read the meal plan statement: ${failed}. Try again in a minute.`);
         return html;
       };
-      const found = await readStatements({ address: page.url(), front: page.content(), get, period, memory: plans });
+      const found = await readStatements({ address: page.url(), front: page.content(), get, period });
       if (!found.statements.length) {
         throw new UntError("UNT Meal Plans opened, but no accounts could be found on the statement page. The page may have changed.");
       }
