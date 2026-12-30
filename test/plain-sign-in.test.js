@@ -39,6 +39,24 @@ for (const [name, source, host] of [["balance", mealPlan, "sso.unt.edu"], ["hist
   });
 }
 
+test("the way to the login page doesn't wait until the saved login has been read", async (t) => {
+  let give;
+  const { session, unt, browsers } = await withLogin(t, { loading: () => new Promise((resolve) => (give = resolve)) });
+  const answer = session.read(mealPlan);
+  while (!unt.visited.includes("sso.unt.edu/idp/profile/SAML2/Redirect/SSO")) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(unt.logins, []);
+  give();
+  assert.equal((await answer).length, 2);
+  assert.equal(browsers(), 0);
+});
+
+test("a saved login that can't be read is left to the student, without a browser", async (t) => {
+  const { session, unt, browsers } = await withLogin(t, { loading: () => Promise.reject(new Error("locked")) });
+  for (const source of [mealPlan, classSchedule]) await assert.rejects(session.read(source), /couldn't be read.*sign_in/);
+  assert.deepEqual(unt.logins, []);
+  assert.equal(browsers(), 0);
+});
+
 test("a session that ended is renewed without a browser", async (t) => {
   const { session, unt, browsers } = await withLogin(t);
   await session.read(mealPlan);

@@ -54,9 +54,10 @@ const CHECK_AGAIN_MS = 1000;
 /**
  * Signs in with plain requests, the way the pages do it: UNT's sign-in, then a page that waits
  * until the site has the balances. Resolves to the address of the balances, or to null as soon
- * as anything is different. `login` says when the password is sent and what became of it.
+ * as anything is different. The rest gives the saved login, and is told when it is sent and what
+ * became of it.
  */
-function signInDirectly(http, { user, password, sending, accepted, rejected, askedAgain }) {
+function signInDirectly(http, { login: savedLogin, sending, accepted, rejected, askedAgain }) {
   let sent = false;
   let through = false;
   let checks = 0;
@@ -69,6 +70,7 @@ function signInDirectly(http, { user, password, sending, accepted, rejected, ask
       if (login) {
         if (sent) return void (await rejected());
         if (login !== formWith(page, "j_username") || targetOf(page, login).origin !== SSO) return null;
+        const { user, password } = await savedLogin();
         sent = true;
         await sending();
         return { form: login, extra: { j_username: user, j_password: password } };

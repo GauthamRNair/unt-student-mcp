@@ -85,9 +85,9 @@ function skipBroker({ origin, pathname, searchParams }) {
 /**
  * Signs in to Canvas with plain requests: from Canvas through Instructure's sign-in service to
  * Microsoft, and back the same way. Resolves to an address in Canvas, or to null as soon as
- * anything is different. `login` says when the password is sent and what became of it.
+ * anything is different. The rest gives the saved login, and is told when it is sent and what became of it.
  */
-export function signInDirectly(http, { user, password, sending, accepted, rejected, askedAgain }) {
+export function signInDirectly(http, { login, sending, accepted, rejected, askedAgain }) {
   let sent = false;
   let stayed = false;
   let through = false;
@@ -137,6 +137,7 @@ export function signInDirectly(http, { user, password, sending, accepted, reject
     }
     if (config.pgid !== "ConvergedSignIn") return null;
     if (sent) return void (await rejected());
+    const { user, password } = await login();
     sent = true;
     await sending();
     return form({ login: user, loginfmt: user, passwd: password, type: "11", LoginOptions: "3", ps: "2", NewUser: "1", fspost: "0", isSignupPost: "0" });
