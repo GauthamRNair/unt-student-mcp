@@ -6,9 +6,11 @@ import { Session } from "../../src/session.js";
 import { stopWithClient } from "../../src/shutdown.js";
 import { fakeUnt } from "./fake-unt.js";
 
+const unt = fakeUnt();
 const session = new Session({
   launch: () => launchBrowser({ headless: true }),
-  prepare: fakeUnt().prepare,
+  prepare: unt.prepare,
+  connect: unt.connect,
   replyWithin: 8000,
 });
 stopWithClient(session);

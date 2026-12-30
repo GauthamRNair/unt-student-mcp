@@ -115,3 +115,40 @@ test("a site that is too slow is named, without a cancelled-page error", async (
   await assert.rejects(session.read(canvas(listCourses)), /Could not reach Canvas/);
   assert.equal(windows.length, 1);
 });
+
+test("canvas: repeat reads need no browser", async (t) => {
+  let started = 0;
+  const { session, unt, windows } = setup(t, { onStart: () => (started += 1) });
+  const { result: first } = await session.read(canvas(listCourses));
+  started = 0;
+  assert.deepEqual((await session.read(canvas(listCourses))).result, first);
+  assert.equal(started, 0);
+  assert.ok(unt.direct.includes("/api/v1/users/self"));
+  assert.equal(windows.length, 1);
+});
+
+test("canvas: an answer without a valid session is not used", async (t) => {
+  const { session, unt, windows } = setup(t);
+  await session.read(canvas(listCourses));
+  let checks = 0;
+  const signedOut = json({ status: "unauthenticated" }, { status: 401 });
+  const student = json({ id: 1 });
+  let answers = 0;
+  unt.site.canvas = {
+    "/api/v1/users/self": () => (++checks === 1 ? signedOut : student),
+    "/api/v1/public": () => json({ answer: ++answers }),
+  };
+  const { result } = await session.read(canvas((api) => api.get("/api/v1/public")));
+  assert.equal(result.answer, 2);
+  assert.equal(windows.length, 1);
+});
+
+test("canvas: a web page in place of data is left to the browser", async (t) => {
+  const { session, unt } = setup(t);
+  await session.read(canvas(listCourses));
+  const page = { contentType: "text/html", body: "<p>Checking your browser</p>" };
+  let asked = 0;
+  unt.site.canvas = { "/api/v1/odd": () => (++asked === 1 ? page : json({ fine: true })) };
+  assert.deepEqual((await session.read(canvas((api) => api.get("/api/v1/odd")))).result, { fine: true });
+  assert.equal(asked, 2);
+});

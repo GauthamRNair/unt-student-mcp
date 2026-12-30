@@ -26,6 +26,7 @@ if (unknown.length) {
 const REMIND_MS = 10_000;
 let pages = [];
 let windows = 0;
+let started = 0;
 let step;
 const begin = (name, message) => {
   step = { name, message, since: Date.now() };
@@ -38,6 +39,7 @@ const reminder = setInterval(() => {
 const session = new Session({
   replyWithin: 6 * 60_000,
   launch: async (options) => {
+    started += 1;
     const browser = await launchBrowser(options);
     pages.push(`${options.headless ? "Hidden browser" : "Sign-in window"} (${browser.name})`);
     return browser;
@@ -62,8 +64,10 @@ for (const key of wanted.length ? wanted : Object.keys(checks)) {
     begin(name, "opening a sign-in window");
     const summary = summarize(await session.read(source));
     begin(name, `${summary}. Checking that the session is kept`);
+    started = 0;
+    const since = Date.now();
     await session.read(source);
-    console.log(`${name}: session reused`);
+    console.log(`${name}: session reused in ${Date.now() - since} ms, ${started ? "with" : "without"} starting a browser`);
   } catch (error) {
     failed.push(name);
     console.error(`${name}: failed. ${error.message}`);

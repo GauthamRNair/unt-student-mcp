@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { request } from "playwright-core";
 import { launchBrowser, NO_RESPONSE } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 
@@ -45,6 +46,8 @@ export class Session {
   #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
+  // Sends requests with the session cookies, for sites that can be read without a browser.
+  #http = null;
   // The hidden browser, while it waits for the next read.
   #idle = null;
   #options;
@@ -52,6 +55,7 @@ export class Session {
   constructor(options = {}) {
     this.#options = {
       launch: launchBrowser,
+      connect: (storageState) => request.newContext({ storageState, userAgent: "unt-student-mcp" }),
       prepare: async () => {},
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
@@ -103,6 +107,7 @@ export class Session {
     this.#takeIdle();
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
+    this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
     this.#loop = null;
@@ -127,7 +132,8 @@ export class Session {
         return null;
       }
       try {
-        return { result: await this.#visit(source, { headless: true }) };
+        const direct = source.readDirectly && (await this.#readDirectly(source));
+        return { result: direct || (await this.#visit(source, { headless: true })) };
       } catch (error) {
         if (!(error instanceof SignInRequired)) throw error;
         this.#startSignIn(source);
@@ -136,6 +142,35 @@ export class Session {
     });
     this.#queue = run.catch(() => {});
     return run;
+  }
+
+  // Resolves to null when only a browser can tell whether the session is still good.
+  async #readDirectly(source) {
+    const { connect, readTimeout, grace } = this.#options;
+    const http = (this.#http ??= await connect(this.#cookies));
+    const tooLong = new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
+    try {
+      const value = await Promise.race([
+        source.readDirectly(http),
+        sleep(readTimeout + grace, null, { ref: false }).then(() => {
+          throw tooLong;
+        }),
+      ]);
+      const cookies = await http.storageState();
+      // The user may have signed out in the meantime.
+      if (this.#http === http) this.#cookies = cookies;
+      return value;
+    } catch (error) {
+      if (error instanceof SignInRequired) return null;
+      if (error === tooLong) this.#forgetHttp();
+      if (error instanceof UntError) throw error;
+      throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
+    }
+  }
+
+  #forgetHttp() {
+    this.#http?.dispose().catch(() => {});
+    this.#http = null;
   }
 
   #startSignIn(source) {
@@ -163,6 +198,7 @@ export class Session {
     try {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
+      this.#forgetHttp();
       this.#signedIn.set(source.name, page.url());
       return value;
     } catch (error) {
