@@ -10,6 +10,7 @@ const redirect = (url) => page(`<script>location.replace(${JSON.stringify(url)})
 
 const PLAN = "https://mealplans.unt.edu";
 const SSO = "https://sso.unt.edu/idp/profile/SAML2/Redirect/SSO";
+const DUO = "https://example.duosecurity.com/prompt";
 const MYUNT = "https://my.unt.edu";
 const CANVAS = "https://unt.instructure.com";
 const CANVAS_LOGIN = "https://example.iad.login.instructure.com/";
@@ -96,7 +97,10 @@ const classFrame = (list) => shell("student", `<form id="SSR_MD_SP_FL" name="win
     setTimeout(() => document.getElementById("target").append(document.createRange().createContextualFragment(${JSON.stringify(list).replaceAll("</", "<\\/")})), 50);
   </script>`);
 
-const loginForm = '<form method="post"><input name="user" id="userid"><input name="password" type="password"><button>Sign in</button></form>';
+// The real names of the fields, which a saved login relies on.
+const form = (user, password, button) => `<form method="post"><input name="${user}" id="userid"><input name="${password}" type="password">${button}</form>`;
+const ssoForm = form("j_username", "j_password", '<button name="_eventId_proceed">Sign in</button>');
+const myuntForm = form("userid", "pwd", '<input type="submit" value="Sign in">');
 
 // Microsoft asks for the email first. The password box is already there, but see-through.
 const microsoftForm = `<form method="post"><input name="user" id="userid">
@@ -160,6 +164,7 @@ const assertion = page(`
 export function fakeUnt(site = {}) {
   const visited = [];
   const direct = [];
+  const logins = [];
   let justSignedIn = false;
 
   const delay = async (host) => {
@@ -171,8 +176,10 @@ export function fakeUnt(site = {}) {
     const url = new URL(request.url());
     const signedIn = (name) => !site.expired && (request.headers().cookie ?? "").includes(name);
     const submitted = request.method() === "POST";
-    const wrongPassword = submitted && new URLSearchParams(request.postData() ?? "").get("password") === "wrong";
-    if (wrongPassword) return page(`Wrong password. ${loginForm}`);
+    const sent = new URLSearchParams(request.postData() ?? "");
+    const password = sent.get("password") ?? sent.get("j_password") ?? sent.get("pwd");
+    if (submitted && password !== null) logins.push({ host: url.host, password });
+    if (submitted && password === "wrong") return page(`Wrong password. ${{ [MYUNT]: myuntForm, [new URL(SSO).origin]: ssoForm }[url.origin] ?? microsoftForm}`);
     if (submitted) site.expired = false;
     if (site.down === url.host) return { ...page("Unavailable"), status: 503 };
     if (site.offline === url.host) return null;
@@ -209,12 +216,19 @@ export function fakeUnt(site = {}) {
     }
     if (url.href.startsWith(SSO)) {
       const step = url.searchParams.get("execution");
-      if (step === "e1s2") return submitted ? assertion : page(loginForm);
+      if (step === "e1s3") return assertion;
+      if (step === "e1s2") {
+        if (submitted && site.duo) return redirect(DUO);
+        return submitted ? assertion : page(site.ssoForm ?? ssoForm);
+      }
       return step === "e1s1" && submitted ? redirect(`${SSO}?execution=e1s2`) : loading;
+    }
+    if (url.href.startsWith(DUO)) {
+      return url.search ? redirect(`${SSO}?execution=e1s3`) : page('<a href="?approved">Approve</a>');
     }
     if (url.origin === MYUNT) {
       if (url.searchParams.get("cmd") === "login") {
-        return submitted ? withCookie(redirect(`${MYUNT}/home`), "myunt") : page(loginForm);
+        return submitted ? withCookie(redirect(`${MYUNT}/home`), "myunt") : page(myuntForm);
       }
       if (url.pathname === "/home") return shell("student", "Home");
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
@@ -286,6 +300,8 @@ export function fakeUnt(site = {}) {
     visited,
     // Addresses read without a browser.
     direct,
+    // Every login that was sent.
+    logins,
     connect,
     prepare: (context) =>
       context.route("**/*", async (route) => {

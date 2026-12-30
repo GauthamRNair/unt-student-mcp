@@ -1,19 +1,22 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { launchBrowser, NO_RESPONSE } from "./browser.js";
+import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
+import { submitLogin } from "./saved-login.js";
 
 const POLL_MS = 500;
 const HIDDEN_POLL_MS = 100;
 // How long a hidden page may sit on another site before it counts as a login page.
 const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
+// How long a sign-in with a saved login may take before its window is shown.
+const SHOW_MS = 20_000;
 // A blank page normally opens within a second or two.
 const BLANK_PAGE_MS = 10_000;
 
 const UNREACHABLE = /ERR_(ABORTED|INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
 const FAILED_FAST = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|EMPTY_RESPONSE|SOCKET)/;
-const PAGE_REPLACED = /context was destroyed|another navigation|ERR_ABORTED/;
+const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
 
@@ -41,6 +44,7 @@ const close = (target) =>
  * `url`. readDirectly reads the site without a browser, and throws SignInRequired to
  * leave it to the browser. With `checkDirect`, it has to match the browser first.
  * findAddress can give the address to read directly, if it isn't the page's own.
+ * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  */
 export class Session {
   #cookies;
@@ -71,6 +75,9 @@ export class Session {
       prepare: async () => {},
       // A SavedSignIn, if the student wants to stay signed in to Canvas after quitting.
       saved: null,
+      // A SavedLogin, for the sites that end every session after a short time.
+      login: null,
+      showAfter: SHOW_MS,
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
       // Extra time to finish a read that has already started.
@@ -111,7 +118,8 @@ export class Session {
       if (!finished) {
         throw new SignInRequired(
           `A browser window is open for signing in to ${signIn.source.name}. ` +
-            "Ask the user to finish signing in there, then call this tool again."
+            "Ask the user to finish signing in there, then call this tool again." +
+            (signIn.source.login && this.#options.login ? this.#options.login.note : "")
         );
       }
       if (ours) return finished.value;
@@ -261,7 +269,10 @@ export class Session {
   async #visit(source, { headless }) {
     const { readTimeout, signInTimeout, grace } = this.#options;
     const timeout = headless ? readTimeout : signInTimeout;
+    const login = !headless && source.login ? await this.#options.login?.load() : null;
     const { browser, context, page } = await this.#openBrowser({ headless });
+    // Nothing needs the student yet, so the window stays out of the way.
+    if (login) await showWindow(page, false);
 
     let expired = false;
     // Closing the browser is the only way to stop a page that has frozen.
@@ -271,7 +282,7 @@ export class Session {
     }, timeout + grace);
 
     try {
-      const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
+      const value = await this.#poll(page, source, { headless, login, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
       if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
       this.#forgetHttp();
@@ -362,11 +373,19 @@ export class Session {
     throw new UntError(NO_RESPONSE);
   }
 
-  async #poll(page, source, { headless, deadline }) {
+  async #poll(page, source, { headless, login, deadline }) {
     const site = hostOf(source.url);
     const last = this.#signedIn.get(source.name);
     const read = source.createReader(last?.value);
     let awaySince = null;
+    const saved = this.#options.login;
+    // Goes from ready to sent and then done, because a saved login is only ever sent once.
+    let use = login ? "ready" : "done";
+    let hiddenUntil = login ? Date.now() + this.#options.showAfter : 0;
+    const show = async () => {
+      if (hiddenUntil) await showWindow(page, true);
+      hiddenUntil = 0;
+    };
     // Goes from start to asked, submitted, returned and away. Redirects alone can't
     // show a loop: Canvas passes through its own site on the way to the login page.
     let signIn = "start";
@@ -388,6 +407,11 @@ export class Session {
       try {
         if (await page.locator('input[type="password"]').first().isVisible()) {
           if (headless) throw new SignInRequired(`${source.name} needs a sign-in.`);
+          if (use === "sent" && !(await page.evaluate(() => document.documentElement.dataset.sent))) {
+            use = "done";
+            await saved.rejected();
+            await show();
+          }
           if (hostOf(page.url()) !== site) {
             if (signIn === "start") signIn = "asked";
             if (signIn === "away") {
@@ -398,20 +422,32 @@ export class Session {
               );
             }
           }
+          if (use === "ready" && new URL(page.url()).origin === source.login.origin) {
+            await saved.trying();
+            use = "sent";
+            if (!(await submitLogin(page, source.login, login))) {
+              use = "done";
+              await saved.accepted();
+              await show();
+            }
+          }
         }
         value = await read(page);
+        if (value && use === "sent") await saved.accepted();
       } catch (error) {
         // Redirects can replace the page while it is being read.
         if (error instanceof UntError || !PAGE_REPLACED.test(error.message)) throw error;
       }
       if (value) return value;
 
+      // Duo is for the student to answer.
+      if (hiddenUntil && (Date.now() > hiddenUntil || hostOf(page.url()).endsWith(".duosecurity.com"))) await show();
       if (hostOf(page.url()) === site) awaySince = null;
       else awaySince ??= Date.now();
       if (headless && awaySince && Date.now() - awaySince > REDIRECT_MS) {
         throw new SignInRequired(`${source.name} needs a sign-in.`);
       }
-      await page.waitForTimeout(headless ? HIDDEN_POLL_MS : POLL_MS);
+      await page.waitForTimeout(headless || hiddenUntil ? HIDDEN_POLL_MS : POLL_MS);
     }
 
     if (headless && awaySince) throw new SignInRequired(`${source.name} needs a sign-in.`);

@@ -70,6 +70,20 @@ You will be asked again after you quit the app or when UNT ends the session.
 
 On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. Your password is never saved, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
 
+### Saving your login
+
+myUNT and the meal plan site end every session after a short time. On Windows, you can save your UNT login so that the server signs in to those two for you:
+
+```
+unt-student-mcp --save-login
+```
+
+Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only filled in on `sso.unt.edu` and `my.unt.edu`, in a minimized browser window. If Duo asks for something, the window appears and waits for you.
+
+UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes it.
+
+On macOS and Linux you always sign in yourself.
+
 ## Tools
 
 | Tool | What it returns |
@@ -106,7 +120,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 
 ## Privacy
 
-- You type your password into UNT's page. The server doesn't read it or save it.
+- You type your password into UNT's page. The server doesn't read it or save it, unless you choose to [save your login](#saving-your-login).
 - Session cookies and recent answers are kept in memory and are gone when the app quits, unless you turn on **Stay signed in to Canvas**. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 

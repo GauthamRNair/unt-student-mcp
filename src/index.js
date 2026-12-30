@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { launchBrowser } from "./browser.js";
 import { createServer, version } from "./server.js";
 import { SavedSignIn } from "./saved-sign-in.js";
+import { SavedLogin } from "./saved-login.js";
 import { Session } from "./session.js";
 import { stopWithClient } from "./shutdown.js";
 
@@ -10,9 +11,11 @@ const HELP = `unt-student-mcp ${version}
 
 An MCP server, normally started by an MCP client over stdio.
 
-  --check     confirm that a supported browser is installed
-  --version   print the version
-  --help      show this message
+  --check          confirm that a supported browser is installed
+  --save-login     save your UNT login for myUNT and the meal plan site (Windows only)
+  --forget-login   delete the saved login
+  --version        print the version
+  --help           show this message
 
 Environment variables:
   UNT_CANVAS=false   leave out the Canvas tools
@@ -33,13 +36,36 @@ if (flag === "--help") {
     console.error(error.message);
     process.exitCode = 1;
   }
+} else if ((flag === "--save-login" || flag === "--forget-login") && process.platform !== "win32") {
+  console.error("Saving a login only works on Windows. Everything else works without it: you sign in in the browser.");
+  process.exitCode = 1;
+} else if (flag === "--save-login") {
+  console.log("Type your EUID and password in the Windows window that opens. It can be behind other windows.");
+  try {
+    const saved = await new SavedLogin().save();
+    console.log(saved ? "Saved in Windows Credential Manager. It will be used from the next sign-in on." : "Nothing was saved.");
+  } catch {
+    console.error("The login couldn't be saved.");
+    process.exitCode = 1;
+  }
+} else if (flag === "--forget-login") {
+  try {
+    await new SavedLogin().forget();
+    console.log("Deleted the saved login.");
+  } catch {
+    console.error("The login couldn't be deleted. You can remove unt-student-mcp in Windows Credential Manager yourself.");
+    process.exitCode = 1;
+  }
 } else if (flag) {
   console.error(`Unknown option: ${flag}\n\n${HELP}`);
   process.exitCode = 1;
 } else {
   // Only Windows has a way to encrypt the file that needs no extra software.
   const keep = process.env.UNT_KEEP_CANVAS_SIGN_IN === "true" && process.platform === "win32";
-  const session = new Session({ saved: keep ? new SavedSignIn("unt.instructure.com") : null });
+  const session = new Session({
+    saved: keep ? new SavedSignIn("unt.instructure.com") : null,
+    login: process.platform === "win32" ? new SavedLogin() : null,
+  });
   stopWithClient(session);
   const canvas = process.env.UNT_CANVAS !== "false";
   await createServer(session, { canvas }).connect(new StdioServerTransport());

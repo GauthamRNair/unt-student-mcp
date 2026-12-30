@@ -44,6 +44,17 @@ async function withFastClose(browser, name) {
   };
 }
 
+/** Minimizes a sign-in window, or shows it again. It stays as it is if the browser can't do that. */
+export async function showWindow(page, shown) {
+  try {
+    const devtools = await page.context().newCDPSession(page);
+    const { windowId } = await devtools.send("Browser.getWindowForTarget");
+    await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: shown ? "normal" : "minimized" } });
+    if (shown) await page.bringToFront();
+    await devtools.detach();
+  } catch {}
+}
+
 async function start(candidate, { headless, timeout }) {
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ ...candidate, headless, timeout });
