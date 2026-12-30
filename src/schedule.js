@@ -1,5 +1,7 @@
 import { toIso } from "./dates.js";
-import { UntError } from "./errors.js";
+import { getPage } from "./direct.js";
+import { SignInRequired, UntError } from "./errors.js";
+import { parseHtml } from "./html.js";
 
 const HOME = "https://my.unt.edu";
 const LOGIN = `${HOME}/psp/ps/?cmd=login&languageCd=ENG`;
@@ -14,52 +16,57 @@ const SETTLED_MS = 500;
 // A list that matches the last complete one only needs a second look.
 const SAME_AS_LAST_MS = 90;
 
-// Runs in the page.
-function readClasses() {
-  const text = (element) => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const field = (row, id) => {
-    const value = text(row.querySelector(`span[id^="DERIVED_SSR_FL_${id}$"]`)).replace(/^(Days|Times):\s*/, "");
+const isRow = (prefix) => (element) => element.tag === "tr" && element.id.startsWith(prefix);
+const text = (element) => element?.text() ?? "";
+
+function readSection(row) {
+  const field = (id) => {
+    const span = row.first((e) => e.tag === "span" && e.id.startsWith(`DERIVED_SSR_FL_${id}$`));
+    const value = text(span).replace(/^(Days|Times):\s*/, "");
     return value && value !== "None" ? value : null;
   };
-
-  const section = (row) => {
-    const [, number, classNumber] = /Section (\S+) - Class Nbr (\d+)/.exec(text(row.cells[0])) ?? [];
-    const [start, end] = (field(row, "SSR_ST_END_DT1") ?? "").split(" - ");
-    return {
-      section: number ?? null,
-      class_number: classNumber ?? null,
-      days: field(row, "SSR_DAYS1"),
-      times: field(row, "SSR_DAYSTIMES1"),
-      room: field(row, "SSR_DRV_ROOM1"),
-      start: start || null,
-      end: end || null,
-    };
+  const [, number, classNumber] = /Section (\S+) - Class Nbr (\d+)/.exec(text(row.first("td"))) ?? [];
+  const [start, end] = (field("SSR_ST_END_DT1") ?? "").split(" - ");
+  return {
+    section: number ?? null,
+    class_number: classNumber ?? null,
+    days: field("SSR_DAYS1"),
+    times: field("SSR_DAYSTIMES1"),
+    room: field("SSR_DRV_ROOM1"),
+    start: start || null,
+    end: end || null,
   };
+}
 
-  const classes = [...document.querySelectorAll('a[id^="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$"]')].map((link) => {
+/** What the class page shows. `user` is "GUEST" on the public version of the page. */
+export function readClasses(html) {
+  const page = parseHtml(html);
+  const byId = (id) => page.first((element) => element.id === id);
+
+  const links = page.all((e) => e.tag === "a" && e.id.startsWith("DERIVED_SSR_FL_SSR_SCRTAB_DTLS$"));
+  const classes = links.map((link) => {
     const index = link.id.split("$").pop();
     const label = text(link);
     const [, course, title] = /^(\S+ \S+)\s*(.*)$/.exec(label) ?? [null, label, ""];
-    const summary = document.getElementById(`STDNT_ENRL_SSV1$${index}_row_0`);
-    const [status, units, , grade] = summary ? [...summary.cells].map(text) : [];
+    const [status, units, , grade] = byId(`STDNT_ENRL_SSV1$${index}_row_0`)?.all("td").map(text) ?? [];
     return {
       course,
       title,
       status: status || null,
       units: units ? Number(units) : null,
       grade: grade || null,
-      sections: [...document.querySelectorAll(`tr[id^="STDNT_ENRL_SSVW$${index}_row_"]`)].map(section),
+      sections: page.all(isRow(`STDNT_ENRL_SSVW$${index}_row_`)).map(readSection),
     };
   });
 
-  const notices = [...document.querySelectorAll(".GBSA_class-change-dz")].map((notice) => ({
-    class_number: notice.querySelector("[data-class-nbr]")?.dataset.classNbr ?? null,
-    text: [".GBSA_class-change-heading", "p"].map((s) => text(notice.querySelector(s))).filter(Boolean).join(": "),
+  const notices = page.all((e) => e.hasClass("GBSA_class-change-dz")).map((notice) => ({
+    class_number: notice.first((e) => "data-class-nbr" in e.attributes)?.attributes["data-class-nbr"] ?? null,
+    text: [(e) => e.hasClass("GBSA_class-change-heading"), "p"].map((test) => text(notice.first(test))).filter(Boolean).join(": "),
   }));
 
   return {
-    user: document.getElementById("pt_sp_ss")?.getAttribute("user") ?? null,
-    term: text(document.getElementById("TERM_VAL_TBL_DESCR")) || null,
+    user: byId("pt_sp_ss")?.attributes.user ?? null,
+    term: text(byId("TERM_VAL_TBL_DESCR")) || null,
     classes,
     notices,
   };
@@ -89,7 +96,7 @@ function createReader(last) {
     const url = new URL(page.url());
     if (url.origin !== HOME || (await page.locator("#userid").count())) return null;
 
-    const { user, ...schedule } = await page.evaluate(readClasses);
+    const { user, ...schedule } = readClasses(await page.content());
     if (!user) return null;
     if (user === "GUEST") {
       // Signed-out visitors get a public version of the page, not a login form.
@@ -120,4 +127,17 @@ function createReader(last) {
   };
 }
 
-export const classSchedule = { name: "myUNT", url: CLASSES, createReader };
+export const classSchedule = {
+  name: "myUNT",
+  url: CLASSES,
+  createReader,
+  checkDirect: true,
+  readDirectly: async (http) => {
+    const { user, ...schedule } = readClasses(await getPage(http, classSchedule.name, CLASSES));
+    // An empty list may still be filling in, and problems are explained by the browser.
+    if (!user || user === "GUEST" || !schedule.classes.some((c) => c.sections.length)) {
+      throw new SignInRequired("myUNT has to be opened in the browser.");
+    }
+    return checked(schedule);
+  },
+};

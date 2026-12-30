@@ -1,9 +1,9 @@
 import { toIso } from "./dates.js";
+import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 
 const HOME = "https://mealplans.unt.edu";
-const REQUEST_MS = 15_000;
 
 function toAmount(value) {
   if (/unlimited/i.test(value)) return "Unlimited";
@@ -41,23 +41,6 @@ export function readAccounts(html) {
   return accounts;
 }
 
-/**
- * Requests one of the site's pages without a browser. Anything unusual is left to the
- * browser, which can follow it or explain it.
- */
-export async function getDirectly(http, address) {
-  try {
-    const response = await http.get(address, { headers: { Accept: "text/html" }, timeout: REQUEST_MS, maxRedirects: 0 });
-    const html = await response.text();
-    const status = response.status();
-    await response.dispose();
-    if (status === 200) return html;
-  } catch {
-    // The original error can quote the session cookies.
-  }
-  throw new SignInRequired("UNT Meal Plans has to be opened in the browser.");
-}
-
 export const mealPlan = {
   name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
@@ -65,7 +48,7 @@ export const mealPlan = {
   reopen: true,
   checkDirect: true,
   readDirectly: async (http, { address }) => {
-    const accounts = readAccounts(await getDirectly(http, address));
+    const accounts = readAccounts(await getPage(http, mealPlan.name, address));
     if (!accounts.length || accounts.every((account) => account.balance === null)) {
       throw new SignInRequired("UNT Meal Plans needs a sign-in.");
     }
