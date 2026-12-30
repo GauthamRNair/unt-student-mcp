@@ -54,6 +54,8 @@ export class Session {
   #http = null;
   // What each kind of call requested last time. Holds addresses, not answers.
   #plans = new Map();
+  // Runs once, before the first read of the site whose sign-in is saved.
+  #restored = null;
   // The hidden browser, while it waits for the next read.
   #idle = null;
   #options;
@@ -67,6 +69,8 @@ export class Session {
         return request.newContext({ storageState, userAgent: "unt-student-mcp" });
       },
       prepare: async () => {},
+      // A SavedSignIn, if the student wants to stay signed in to Canvas after quitting.
+      saved: null,
       readTimeout: 20_000,
       signInTimeout: 5 * 60_000,
       // Extra time to finish a read that has already started.
@@ -117,11 +121,13 @@ export class Session {
   async signOut() {
     const signIn = this.#signIn;
     this.#takeIdle();
+    this.#restored = Promise.resolve();
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
     this.#forgetHttp();
     this.#cookies = undefined;
     this.#signedIn.clear();
+    await this.#options.saved?.clear();
     // A read still under way keeps the old one, so nothing it adds outlives the sign-out.
     this.#plans = new Map();
     this.#loop = null;
@@ -138,12 +144,28 @@ export class Session {
 
   // Reads without a browser don't wait their turn, not even for a sign-in to another site.
   async #tryWithoutWindow(source, options) {
+    if (this.#isSaved(source)) await (this.#restored ??= this.#restore(source));
     const signingIn = this.#signIn?.source.name === source.name;
     if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
       const result = await this.#readDirectly(source);
       if (result) return { result };
     }
     return this.#tryHidden(source, options);
+  }
+
+  #isSaved(source) {
+    return this.#options.saved?.host === hostOf(source.url);
+  }
+
+  // Whether the site still accepts the cookies shows in the first read, as with any session.
+  async #restore(source) {
+    if (!source.readDirectly || this.#signedIn.has(source.name)) return;
+    const cookies = await this.#options.saved.load();
+    if (!cookies || this.#signedIn.has(source.name)) return;
+    const { cookies: current = [], origins = [] } = this.#cookies ?? {};
+    this.#cookies = { cookies: [...current, ...cookies], origins };
+    this.#forgetHttp();
+    this.#signedIn.set(source.name, { address: source.url, reader: source.createReader, agreed: false });
   }
 
   // Resolves to null when a sign-in window is open, including one this call opened.
@@ -184,7 +206,10 @@ export class Session {
       ]);
       const cookies = await http.storageState();
       // The user may have signed out in the meantime.
-      if (this.#http === connection) this.#cookies = cookies;
+      if (this.#http === connection) {
+        this.#cookies = cookies;
+        if (this.#isSaved(source)) this.#options.saved.save(cookies.cookies);
+      }
       return this.#agrees(source, last, value) ? value : null;
     } catch (error) {
       if (error instanceof SignInRequired) return null;
@@ -242,6 +267,7 @@ export class Session {
     try {
       const value = await this.#poll(page, source, { headless, deadline: Date.now() + timeout });
       this.#cookies = await context.storageState();
+      if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
       this.#forgetHttp();
       const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
       const address = (await source.findAddress?.(page)) ?? page.url();

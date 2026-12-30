@@ -68,6 +68,8 @@ The first time you ask for something, a browser window opens on UNT's own sign-i
 
 You will be asked again after you quit the app or when UNT ends the session.
 
+On Windows, Canvas can stay signed in after you quit. Turn on **Stay signed in to Canvas** in the extension's settings, or set `UNT_KEEP_CANVAS_SIGN_IN` to `true`. The session is then saved in `.unt-student-mcp` in your home folder, encrypted for your Windows account. Your password is never saved, Canvas still decides when the session ends, and `sign_out` deletes the file. The meal plan site and myUNT end their sessions on purpose after a short time, so those aren't saved.
+
 ## Tools
 
 | Tool | What it returns |
@@ -105,7 +107,7 @@ In Claude Desktop, open the extension's settings and turn off **Canvas tools**. 
 ## Privacy
 
 - You type your password into UNT's page. The server doesn't read it or save it.
-- Session cookies and recent answers are kept in memory and are gone when the app quits. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
+- Session cookies and recent answers are kept in memory and are gone when the app quits, unless you turn on **Stay signed in to Canvas**. The server saves two small files in `.unt-student-mcp` in your home folder: your corrections, once you make one, and the time and due dates from the last time you asked what changed. Neither holds grades or cookies. Set `UNT_DATA_DIR` to keep them somewhere else, or delete them to start over.
 - Your grades, schedule and transactions go to the AI app you connect, and to whichever company runs its model.
 
 UNT's [acceptable use policy](https://policy.unt.edu/policy/14-003) applies to anything you do with your account, including through this server.
