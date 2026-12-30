@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { courseWork } from "../src/assignments.js";
 import { apiUrl, inTerm } from "../src/canvas.js";
 import { createServer } from "../src/server.js";
 
@@ -71,6 +72,43 @@ test("assignments come with their categories in one request, without description
   const query = new URL(requested[0], "https://example.test").searchParams;
   assert.deepEqual(query.getAll("include[]"), ["assignments", "submission"]);
   assert.ok(query.getAll("exclude_response_fields[]").includes("description"));
+});
+
+test("GraphQL is used only while it says the same as the usual answer", async () => {
+  const lists = [{ id: 7, name: "Writing", group_weight: 40, assignments: [
+    { id: 1, name: "Essay", assignment_group_id: 7, due_at: "2030-02-02T05:59:00Z", created_at: "2030-01-15T06:00:00Z", points_possible: 10, html_url: "https://example.test/1", omit_from_final_grade: false, submission: { score: 9, workflow_state: "graded", late: false, missing: false, excused: false, graded_at: "2030-02-03T05:59:00Z" } },
+    { id: 2, name: "Undated", assignment_group_id: 7, due_at: null, points_possible: 5, html_url: "https://example.test/2", submission: { score: null, workflow_state: "unsubmitted", excused: null } },
+  ] }];
+  const node = (a) => ({
+    _id: String(a.id), name: a.name, dueAt: a.due_at && "2030-02-01T23:59:00-06:00", createdAt: a.created_at ?? null, pointsPossible: a.points_possible, htmlUrl: a.html_url, omitFromFinalGrade: false,
+    assignmentGroup: { _id: "7", name: "Writing", groupWeight: 40 },
+    submissionsConnection: { nodes: [{ score: a.submission.score, state: a.submission.workflow_state, late: false, missing: false, excused: false, submittedAt: null, gradedAt: a.submission.graded_at ?? null, postedAt: null }] },
+  });
+  const read = async (change = {}) => {
+    const asked = [];
+    const api = {
+      compared: new Map(),
+      getList: async (path) => (asked.push("list"), structuredClone(lists)),
+      query: async () => (asked.push("query"), { course: { assignmentsConnection: { pageInfo: { hasNextPage: false }, nodes: lists[0].assignments.map(node), ...change } } }),
+    };
+    const first = await courseWork(api, 10);
+    const second = await courseWork(api, 10);
+    return { asked: asked.join(" "), first, second, api };
+  };
+
+  const usual = await read();
+  assert.equal(usual.asked, "list query query");
+  assert.deepEqual(usual.second.assignments.map((a) => [a.id, a.due_at, a.submission.score]), [[1, "2030-02-02T05:59:00Z", 9], [2, null, null]]);
+  assert.deepEqual(usual.second.groups, [{ id: 7, name: "Writing", group_weight: 40 }]);
+  // If it stops working, the usual answer is there in the same call.
+  usual.api.query = async () => null;
+  assert.equal((await courseWork(usual.api, 10)).assignments.length, 2);
+
+  const other = structuredClone(lists[0].assignments).map(node);
+  other[0].submissionsConnection.nodes[0].score = 8;
+  assert.equal((await read({ nodes: other })).asked, "list query list");
+  assert.equal((await read({ nodes: [other[1]] })).asked, "list query list");
+  assert.equal((await read({ pageInfo: { hasNextPage: true } })).asked, "list query list");
 });
 
 test("a course without grading categories still lists its assignments", async (t) => {

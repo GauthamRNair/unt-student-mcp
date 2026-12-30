@@ -37,12 +37,21 @@ async function fetchInPage({ url, timeout }) {
   }
 }
 
+// Canvas only answers a POST with the token from its own cookie.
+async function postHeaders(http) {
+  const { cookies } = await http.storageState();
+  const token = cookies.find(({ name, domain }) => name === "_csrf_token" && HOME.endsWith(domain.replace(/^\./, "")))?.value;
+  if (!token) throw new Error("There is no token.");
+  return { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(token) };
+}
+
 // The same request without a browser, once the student has signed in.
-const fetchDirectly = (http) => async ({ url, timeout }) => {
+const fetchDirectly = (http) => async ({ url, timeout, body }) => {
   let answer;
   let type;
   try {
-    const response = await http.get(url, { headers: { Accept: "application/json" }, timeout, maxRedirects: 0 });
+    const options = { headers: { Accept: "application/json" }, timeout, maxRedirects: 0 };
+    const response = await (body ? http.post(url, { ...options, data: body, headers: { ...options.headers, ...(await postHeaders(http)) } }) : http.get(url, options));
     const headers = response.headers();
     type = headers["content-type"] ?? "";
     answer = { status: response.status(), link: headers.link ?? "", text: await response.text() };
@@ -94,21 +103,23 @@ function checkSession(connection, send) {
  * Canvas can take longer than the answer. Every answer is still new. One that turns out not
  * to be needed is dropped, and anything that wasn't expected is requested as usual.
  */
-function planned(send, urls = []) {
-  const asked = new Set();
+function planned(send, requests = []) {
+  const keyOf = ({ url, body = "" }) => `${url} ${body}`;
+  const asked = new Map();
   const early = new Map(
-    urls.map((url) => {
-      const answer = send({ url, timeout: REQUEST_MS });
+    requests.map((request) => {
+      const answer = send(request);
       answer.catch(() => {});
-      return [url, answer];
+      return [keyOf(request), answer];
     })
   );
   return {
     asked,
     send: (request) => {
-      asked.add(request.url);
-      const answer = early.get(request.url);
-      early.delete(request.url);
+      const key = keyOf(request);
+      asked.set(key, request);
+      const answer = early.get(key);
+      early.delete(key);
       return answer ?? send(request);
     },
   };
@@ -157,7 +168,7 @@ function nextPage(link) {
   return match && apiUrl(match[1]);
 }
 
-function createApi(send, { hidden = new Map() } = {}) {
+function createApi(send, { hidden = new Map(), compared } = {}) {
   const getAll = async (path) => {
     let url = apiUrl(path);
     const items = [];
@@ -180,7 +191,18 @@ function createApi(send, { hidden = new Map() } = {}) {
     if (!Array.isArray(items)) throw new UntError(`Canvas sent an unexpected answer for ${path.split("?")[0]}.`);
     return items;
   };
-  return { getAll, get, getList, hidden };
+  // Runs a read-only query with Canvas's GraphQL API. Resolves to null if there is no complete answer,
+  // and then the caller uses the API above, which also explains what is wrong.
+  const query = async (text) => {
+    try {
+      const { status, text: answer } = await send({ url: `${HOME}/api/graphql`, timeout: REQUEST_MS, body: JSON.stringify({ query: text }) });
+      const { data, errors } = status === 200 ? JSON.parse(answer.replace(/^while\(1\);/, "")) : {};
+      return errors ? null : (data ?? null);
+    } catch {
+      return null;
+    }
+  };
+  return { getAll, get, getList, query, hidden, compared };
 }
 
 /**
@@ -197,11 +219,13 @@ export const canvas = (query, key) => ({
     const check = checkSession(http, send);
     if (!plans.has("hidden courses")) plans.set("hidden courses", new Map());
     const hidden = plans.get("hidden courses");
+    if (!plans.has("compared courses")) plans.set("compared courses", new Map());
+    const compared = plans.get("compared courses");
     const plan = planned(send, plans.get(key));
-    const [session, result] = await Promise.allSettled([check, query(createApi(plan.send, { hidden }))]);
+    const [session, result] = await Promise.allSettled([check, query(createApi(plan.send, { hidden, compared }))]);
     if (session.status === "rejected") throw session.reason;
     if (result.status === "rejected") throw result.reason;
-    if (key) plans.set(key, [...plan.asked].slice(0, MAX_PLANNED));
+    if (key) plans.set(key, [...plan.asked.values()].slice(0, MAX_PLANNED));
     return { result: result.value };
   },
   createReader: () => {
