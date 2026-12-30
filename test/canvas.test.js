@@ -129,6 +129,26 @@ test("between terms, list_courses falls back to the term that ended last", async
   assert.deepEqual(named.courses, []);
 });
 
+test("list_courses counts the courses that Canvas has locked", async (t) => {
+  const term = { name: "Fall 2029", start_at: "2020-01-01T00:00:00Z", end_at: "2100-01-01T00:00:00Z" };
+  const locked = (id) => ({ id, access_restricted_by_date: true });
+  const responses = [
+    ["/api/v1/courses/3", locked(3)],
+    ["/api/v1/courses/4", locked(4)],
+    ["/api/v1/courses?", [{ id: 1, name: "Open", term }, locked(3), locked(4)]],
+  ];
+  const { result } = await call(t, "list_courses", { term: "all" }, responses);
+  assert.deepEqual(result.courses.map((course) => course.id), [1]);
+  assert.equal(result.locked_courses, 2);
+  assert.match(result.locked_note, /ended or hasn't started/);
+
+  const { result: other } = await call(t, "list_courses", { term: "Spring 1999" }, responses);
+  assert.deepEqual([other.courses, other.locked_courses], [[], 2]);
+
+  const { result: current } = await call(t, "list_courses", {}, responses);
+  assert.deepEqual(Object.keys(current), ["courses"]);
+});
+
 test("courses without grades have null scores", async (t) => {
   const responses = [["/api/v1/courses", [{ id: 1, name: "Examples", enrollments: [{ type: "student" }] }]]];
   const { result } = await call(t, "list_courses", { term: "all" }, responses);
