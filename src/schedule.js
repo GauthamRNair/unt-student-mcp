@@ -156,6 +156,7 @@ function createReader(last) {
 export const classSchedule = {
   name: "myUNT",
   url: CLASSES,
+  login: { origin: "https://my.unt.edu", user: "userid", password: "pwd", button: 'input[type="submit"]' },
   createReader,
   checkDirect: true,
   findAddress: async (page) => findListAddress(await page.content()) ?? CLASSES,
