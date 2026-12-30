@@ -38,6 +38,22 @@ test("canvas: an answer that isn't a list is an error, not an empty list", async
   await assert.rejects(session.read(canvas(listCourses)), /having problems \(HTTP 500\)/);
 });
 
+test("canvas: a GraphQL query is sent with Canvas's own token, and a refused one is only a missing answer", async (t) => {
+  const { session, unt, windows } = setup(t);
+  await session.read(canvas(async () => true));
+  let answer = json({ data: { course: { name: "Examples" } } });
+  unt.site.canvas = {
+    "/api/graphql": (request) => (request.method() === "POST" && request.headers()["x-csrf-token"] === "example+token" ? { ...answer, seen: request.postData() } : json({}, { status: 422 })),
+  };
+  const ask = async () => (await session.read(canvas((api) => api.query("query { course(id: 10) { name } }"), "ask"))).result;
+  assert.deepEqual(await ask(), { course: { name: "Examples" } });
+  assert.deepEqual(await ask(), { course: { name: "Examples" } });
+  for (answer of [json({ data: { course: null }, errors: [{ message: "no" }] }), json({}, { status: 500 }), { status: 200, contentType: "text/html", body: "<h1>Sorry</h1>" }]) {
+    assert.equal(await ask(), null);
+  }
+  assert.equal(windows.length, 1);
+});
+
 test("canvas: repeat reads need no browser", async (t) => {
   let started = 0;
   const { session, unt, windows } = setup(t, { onStart: () => (started += 1) });

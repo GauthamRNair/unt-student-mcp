@@ -252,19 +252,21 @@ export function fakeUnt(site = {}) {
       const pageNumber = url.searchParams.get("page");
       const path = url.pathname + (pageNumber ? `?page=${pageNumber}` : "");
       const response = site.canvas?.[path] ?? api[path] ?? json({ errors: [] }, { status: 404 });
-      return typeof response === "function" ? response() : response;
+      return typeof response === "function" ? response(request) : response;
     }
     return null;
   };
 
   // Requests made without a browser go over real HTTP to this computer, so their cost is real too.
   const server = createServer(async (incoming, answer) => {
+    let sent = "";
+    for await (const part of incoming) sent += part;
     await delay(incoming.headers["x-site"], incoming.url);
     const response = respond({
       url: () => `https://${incoming.headers["x-site"]}${incoming.url}`,
       method: () => incoming.method,
       headers: () => incoming.headers,
-      postData: () => null,
+      postData: () => sent,
     });
     if (!response) return incoming.socket.destroy();
     direct.push(incoming.url);
@@ -286,7 +288,14 @@ export function fakeUnt(site = {}) {
           headers: { ...options.headers, "x-site": url.host },
         });
       },
-      storageState: async () => storageState,
+      post: (address, { headers = {}, data, ...options } = {}) => {
+        const url = new URL(address);
+        return http.post(home + url.pathname + url.search, { ...options, data, headers: { ...headers, "x-site": url.host } });
+      },
+      storageState: async () => ({
+        ...storageState,
+        cookies: [...storageState.cookies, { name: "_csrf_token", value: "example%2Btoken", domain: "unt.instructure.com", path: "/" }],
+      }),
       dispose: () => http.dispose(),
     };
   };
