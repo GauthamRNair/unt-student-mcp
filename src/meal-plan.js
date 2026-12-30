@@ -2,6 +2,8 @@ import { toIso } from "./dates.js";
 import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
+import { openPage } from "./open.js";
+import { continueFront, rememberFront } from "./meal-plan-csv.js";
 
 const HOME = "https://mealplans.unt.edu";
 
@@ -41,6 +43,9 @@ export function readAccounts(html) {
   return accounts;
 }
 
+const isIncomplete = ({ balance, transactions }) =>
+  balance === null || transactions.some(({ when, amount }) => !when || amount === null);
+
 export const mealPlan = {
   name: "UNT Meal Plans",
   url: `${HOME}/login.php?cid=338`,
@@ -49,32 +54,41 @@ export const mealPlan = {
   // The login page asks for the password every time, even during a session.
   reopen: true,
   checkDirect: true,
-  readDirectly: async (http, { address }) => {
-    const accounts = readAccounts(await getPage(http, mealPlan.name, address));
-    if (!accounts.length || accounts.every((account) => account.balance === null)) {
+  readDirectly: async (http, { address, plans }) => {
+    const continued = await continueFront(http, address, plans);
+    if (continued) return continued;
+    const html = await getPage(http, mealPlan.name, address);
+    const accounts = readAccounts(html);
+    if (!accounts.length || accounts.some(isIncomplete)) {
       throw new SignInRequired("UNT Meal Plans needs a sign-in.");
     }
+    rememberFront(plans, html, accounts);
     return accounts;
   },
-  createReader: () => {
+  createReader: (last, plans = new Map()) => {
     let openedLogin = false;
     return async (page) => {
       const url = new URL(page.url());
       if (url.origin !== HOME || url.pathname !== "/index.php") return null;
       // The balances are part of the page itself, so its images and scripts don't matter.
       await page.waitForLoadState("domcontentloaded");
-      const accounts = readAccounts(await page.content());
+      const html = await page.content();
+      const accounts = readAccounts(html);
       if (!accounts.length) {
         // Once the session ends, this page shows a login link in place of the balances.
         if (!openedLogin && (await page.locator('a[href*="login.php"]').count())) {
           openedLogin = true;
-          await page.goto(mealPlan.url, { waitUntil: "domcontentloaded" });
+          await openPage(page, mealPlan.url);
         }
         return null;
       }
       if (accounts.every((account) => account.balance === null)) {
         throw new UntError("UNT Meal Plans opened, but no balance could be found on the page. The page may have changed.");
       }
+      if (accounts.some(isIncomplete)) {
+        return accounts.map((account) => (isIncomplete(account) ? { ...account, problem: "Part of this account could not be read. The page may have changed." } : account));
+      }
+      rememberFront(plans, html, accounts);
       return accounts;
     };
   },

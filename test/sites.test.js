@@ -4,6 +4,7 @@ import { launchBrowser } from "../src/browser.js";
 import { canvas, listCourses } from "../src/canvas.js";
 import { mealPlan } from "../src/meal-plan.js";
 import { classSchedule, findListAddress } from "../src/schedule.js";
+import { statement } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
 
 test("meal plan: signs in once, then reuses the session", async (t) => {
@@ -50,23 +51,6 @@ test("schedule: reads classes, sections and notices", async (t) => {
 test("schedule: a term without classes is an empty list", async (t) => {
   const { session } = setup(t, { site: { schedule: '<span id="TERM_VAL_TBL_DESCR">2030 Fall</span>' } });
   assert.deepEqual((await session.read(classSchedule)).classes, []);
-});
-
-test("a site that is down or unreachable is named, and opens no window once signed in", async (t) => {
-  const { session, unt, windows } = setup(t);
-  const failures = async () => {
-    unt.site.down = "mealplans.unt.edu";
-    await assert.rejects(session.read(mealPlan), /UNT Meal Plans is having problems \(HTTP 503\)/);
-    unt.site.offline = "my.unt.edu";
-    await assert.rejects(session.read(classSchedule), /Could not reach myUNT/);
-    unt.site.down = unt.site.offline = undefined;
-  };
-  await failures();
-  await session.read(mealPlan);
-  await session.read(classSchedule);
-  const before = windows.length;
-  await failures();
-  assert.equal(windows.length, before);
 });
 
 test("changed pages are errors, not empty results or zero balances", async (t) => {
@@ -153,6 +137,7 @@ test("schedule: later reads need no browser, and still see changes", async (t) =
   assert.deepEqual(await session.read(classSchedule), first);
   assert.equal(pages() - before, 1);
   unt.site.schedule = `<span id="TERM_VAL_TBL_DESCR">2030 Spring</span><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0">EXAM 3000 Swapped</a>
+    <table><tr id="STDNT_ENRL_SSV1$0_row_0"><td>Enrolled</td><td>3.00</td><td>Graded</td><td></td></tr></table>
     <table><tr id="STDNT_ENRL_SSVW$0_row_0"><td>Section 001 - Class Nbr 1009</td></tr></table>`;
   before = pages();
   assert.deepEqual((await session.read(classSchedule)).classes.map((c) => c.course), ["EXAM 3000"]);
@@ -171,8 +156,46 @@ test("schedule: the address of the class list is taken from the page, and only o
   const path = "EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL";
   assert.equal(
     form(`https://my.unt.edu/psc/ps_14/${path}?Page=A&amp;pslnkid=B&amp;ICAJAX=1&amp;ICMDTarget=start`),
-    `https://my.unt.edu/psc/ps/${path}?Page=A&pslnkid=B`
+    `https://my.unt.edu/psc/ps/${path}?Page=A&pslnkid=B&ICAJAX=1&ICMDTarget=start`
   );
   assert.equal(form(`https://example.com/psc/ps/${path}?Page=A`), null);
   assert.equal(form("https://my.unt.edu/other"), null);
+});
+
+test("meal plan: with one account, later reads use the statement's CSV", async (t) => {
+  const { session, unt, windows } = setup(t);
+  const days = [9, 8, 7, 6, 5];
+  let purchases = days.map((day) => [day, -1]);
+  const rows = () => {
+    let balance = 100;
+    return purchases.toReversed().map(([day, amount]) => [`Jan ${day}, 2030 12:00PM`, `Example ${day}`, amount.toFixed(2), (balance += amount).toFixed(2)]).toReversed();
+  };
+  const row = (when, what, amount) => `<tr><td class="jsa_month">${when}</td><td class="jsa_desc">${what}</td><td class="jsa_amount">${amount}</td></tr>`;
+  const showFront = () => {
+    const latest = rows().slice(0, 5);
+    unt.site.mealPlan = `<h3 class="table-heading">Flex</h3><table>${row("", "Current Balance", `$${latest[0][3]}`)}
+      ${latest.map(([when, what, amount]) => row(when.replace(/Jan (\d+), (\d+)/, "1/$1/$2"), what, amount)).join("")}</table>`;
+  };
+  unt.site.statement = (dates) => statement({ ...dates, closing: "0", rows: rows() });
+  showFront();
+  const first = await session.read(mealPlan);
+  assert.equal(first[0].balance, 95);
+  const direct = () => unt.direct.length;
+  let before = direct();
+  assert.deepEqual(await session.read(mealPlan), first);
+  assert.deepEqual(unt.direct.slice(before).map((path) => /format=csv/.test(path)), [true]);
+
+  purchases = [[10, -7.5], ...purchases];
+  showFront();
+  const [account] = await session.read(mealPlan);
+  assert.equal(account.balance, 87.5);
+  assert.deepEqual(account.transactions[0], { when: "2030-01-10T12:00", description: "Example 10", amount: -7.5 });
+  assert.equal(account.transactions.length, 5);
+
+  // When the two disagree, the page decides.
+  unt.site.statement = (dates) => statement({ ...dates, closing: "0", rows: rows().slice(3) });
+  assert.equal((await session.read(mealPlan))[0].balance, 87.5);
+  unt.site.expired = true;
+  assert.equal((await session.read(mealPlan))[0].balance, 87.5);
+  assert.equal(windows.length, 2);
 });

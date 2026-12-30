@@ -18,7 +18,7 @@ export async function activity(api) {
     per_page: "50",
   });
   courses.forEach(({ id }) => query.append("context_codes[]", `course_${id}`));
-  const [work, announcements] = await Promise.all([termWork(api, courses), api.get(`/api/v1/announcements?${query}`)]);
+  const [work, announcements] = await Promise.all([termWork(api, courses), api.getList(`/api/v1/announcements?${query}`)]);
   return { readAt, work, announcements };
 }
 

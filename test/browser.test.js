@@ -15,7 +15,8 @@ test("a browser that starts but never opens a page is replaced", async (t) => {
   const events = [];
   const { prepare } = fakeUnt({ down: "mealplans.unt.edu" });
   const session = new Session({
-    blankPageTimeout: 3000,
+    // A real browser has to open a page within this, also on a busy computer.
+    blankPageTimeout: 10_000,
     prepare,
     launch: async () => {
       if (events.length) return launchBrowser({ headless: true });

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
+import { openPage, whyUnreachable } from "./open.js";
 import { isAskedAgain, submitLogin } from "./saved-login.js";
 
 const POLL_MS = 500;
@@ -14,8 +15,6 @@ const SHOW_MS = 20_000;
 // A blank page normally opens within a second or two.
 const BLANK_PAGE_MS = 10_000;
 
-const UNREACHABLE = /ERR_(ABORTED|INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|TIMED_OUT|EMPTY_RESPONSE|SOCKET)|Timeout \d+ms exceeded/;
-const FAILED_FAST = /ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|EMPTY_RESPONSE|SOCKET)/;
 const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
 
 const hostOf = (url) => new URL(url).host;
@@ -56,7 +55,7 @@ export class Session {
   #browsers = new Set();
   // Sends requests with the session cookies, for sites that can be read without a browser.
   #http = null;
-  // What each kind of call requested last time. Holds addresses, not answers.
+  // What sources need to know to read faster next time, such as what a call requested. Emptied by signing out.
   #plans = new Map();
   // Runs once, before the first read of the site whose sign-in is saved.
   #restored = null;
@@ -290,9 +289,12 @@ export class Session {
         : await context.storageState();
       if (this.#isSaved(source)) this.#options.saved.save(this.#cookies.cookies, { now: !headless });
       this.#forgetHttp();
-      const agreed = this.#signedIn.get(source.name)?.agreed ?? false;
       const address = (await source.findAddress?.(page)) ?? page.url();
-      this.#signedIn.set(source.name, { address, value, reader: source.createReader, agreed });
+      // A source that has to match the browser is compared with its own last answer, not with
+      // another kind of read of the same site.
+      const last = this.#signedIn.get(source.name);
+      const compared = last && !source.checkDirect ? { value: last.value, reader: last.reader } : { value, reader: source.createReader };
+      this.#signedIn.set(source.name, { address, agreed: last?.agreed ?? false, ...compared });
       return value;
     } catch (error) {
       if (error instanceof UntError) throw error;
@@ -300,9 +302,8 @@ export class Session {
       if (!headless && page.isClosed()) {
         throw new UntError("The sign-in window was closed before sign-in finished.");
       }
-      if (UNREACHABLE.test(error.message)) {
-        throw new UntError(`Could not reach ${source.name}. Check the internet connection and try again.`);
-      }
+      const reason = whyUnreachable(error.message);
+      if (reason) throw new UntError(`Could not reach ${source.name}: ${reason}. Check the internet connection and try again.`);
       throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
     } finally {
       clearTimeout(limit);
@@ -380,7 +381,7 @@ export class Session {
   async #poll(page, source, { headless, login, deadline }) {
     const site = hostOf(source.url);
     const last = this.#signedIn.get(source.name);
-    const read = source.createReader(last?.value);
+    const read = source.createReader(last?.value, this.#plans);
     let awaySince = null;
     const saved = this.#options.login;
     // Goes from ready to sent and then done, because a saved login is only ever sent once.
@@ -463,12 +464,10 @@ export class Session {
   }
 
   async #open(page, source, address) {
-    const timeout = this.#options.loadTimeout;
-    const open = () => page.goto(address, { waitUntil: "domcontentloaded", timeout });
-    // After a timeout the page is still loading, and opening it again would cancel both.
-    const response = await open().catch((error) => {
-      if (page.isClosed() || !FAILED_FAST.test(error.message)) throw error;
-      return open();
+    const response = await openPage(page, address, { timeout: this.#options.loadTimeout }).catch((error) => {
+      // A page that sends the browser on before it has loaded isn't a problem. The reader takes it from there.
+      if (PAGE_REPLACED.test(error.message) && page.url().startsWith("https:")) return null;
+      throw error;
     });
     if (response?.status() >= 500) {
       throw new UntError(`${source.name} is having problems (HTTP ${response.status()}). Try again later.`);

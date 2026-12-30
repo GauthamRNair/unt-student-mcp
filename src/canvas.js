@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { SignInRequired, UntError } from "./errors.js";
+import { openPage } from "./open.js";
 
 const HOME = "https://unt.instructure.com";
 const API = "/api/v1/";
@@ -174,7 +175,12 @@ function createApi(send, { hidden = new Map() } = {}) {
     if (truncated) throw new UntError("Canvas has more results than this tool can read.");
     return data;
   };
-  return { getAll, get, hidden };
+  const getList = async (path) => {
+    const items = await get(path);
+    if (!Array.isArray(items)) throw new UntError(`Canvas sent an unexpected answer for ${path.split("?")[0]}.`);
+    return items;
+  };
+  return { getAll, get, getList, hidden };
 }
 
 /**
@@ -210,7 +216,7 @@ export const canvas = (query, key) => ({
         if (!(error instanceof SignInRequired)) throw error;
         if (!openedLogin) {
           openedLogin = true;
-          await page.goto(`${HOME}/login`, { waitUntil: "domcontentloaded" });
+          await openPage(page, `${HOME}/login`);
         }
         return null;
       }
@@ -226,7 +232,7 @@ export const canvas = (query, key) => ({
  */
 export async function listCourses(api) {
   const include = "include[]=term&include[]=total_scores";
-  const courses = await api.get(`${API}courses?${include}&state[]=available&state[]=completed&per_page=100`);
+  const courses = await api.getList(`${API}courses?${include}&state[]=available&state[]=completed&per_page=100`);
   const isHidden = ({ id }) => Date.now() - (api.hidden?.get(id) ?? -Infinity) < HIDDEN_MS;
   const unnamed = courses.filter((course) => !course.name && !isHidden(course));
   const details = new Map();

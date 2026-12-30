@@ -2,6 +2,7 @@ import { toIso } from "./dates.js";
 import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
+import { openPage } from "./open.js";
 
 const HOME = "https://my.unt.edu";
 const LOGIN = `${HOME}/psp/ps/?cmd=login&languageCd=ENG`;
@@ -40,7 +41,8 @@ function readSection(row) {
 
 /** What the class page shows. `user` is "GUEST" on the public version of the page. */
 export function readClasses(html) {
-  const page = parseHtml(html);
+  // Asked for by itself, the list comes as HTML inside XML.
+  const page = parseHtml(html.replace(/<!\[CDATA\[|\]\]>/g, ""));
   const byId = (id) => page.first((element) => element.id === id);
 
   const links = page.all((e) => e.tag === "a" && e.id.startsWith("DERIVED_SSR_FL_SSR_SCRTAB_DTLS$"));
@@ -72,6 +74,9 @@ export function readClasses(html) {
   };
 }
 
+// A class always has a section with a number, and a status such as Enrolled.
+const isComplete = ({ status, sections }) => Boolean(status && sections.length && sections.every((s) => s.class_number));
+
 function checked({ term, classes, notices }) {
   if (!term && !classes.length) {
     throw new UntError(
@@ -82,7 +87,13 @@ function checked({ term, classes, notices }) {
     throw new UntError("myUNT listed classes, but their sections could not be read. The page may have changed.");
   }
   const withDates = (section) => ({ ...section, start: toIso(section.start), end: toIso(section.end) });
-  return { term, classes: classes.map((c) => ({ ...c, sections: c.sections.map(withDates) })), notices };
+  const unread = classes.filter((c) => !isComplete(c)).map((c) => c.course);
+  return {
+    term,
+    classes: classes.map((c) => ({ ...c, sections: c.sections.map(withDates) })),
+    notices,
+    ...(unread.length && { problem: `Some details of ${unread.join(", ")} could not be read, so this may be incomplete. The page may have changed.` }),
+  };
 }
 
 /**
@@ -95,9 +106,8 @@ export function findListAddress(html) {
   if (!action) return null;
   const url = new URL(action, HOME);
   if (url.origin !== HOME) return null;
-  // The number belongs to the browser window, and the IC values ask for only part of a page.
+  // The number belongs to the browser window. The IC values ask for the list without the page around it.
   url.pathname = url.pathname.replace(/^\/psc\/ps_\w+\//, "/psc/ps/");
-  for (const name of [...url.searchParams.keys()]) if (name.startsWith("IC")) url.searchParams.delete(name);
   return url.href;
 }
 
@@ -118,12 +128,12 @@ function createReader(last) {
       // Signed-out visitors get a public version of the page, not a login form.
       if (!openedLogin) {
         openedLogin = true;
-        await page.goto(LOGIN, { waitUntil: "domcontentloaded" });
+        await openPage(page, LOGIN);
       }
       return null;
     }
     if (!url.pathname.includes("SSR_STUDENT_FL")) {
-      if (reopened++ < 2) await page.goto(CLASSES, { waitUntil: "domcontentloaded" });
+      if (reopened++ < 2) await openPage(page, CLASSES);
       return null;
     }
 
@@ -153,7 +163,7 @@ export const classSchedule = {
   readDirectly: async (http, { address }) => {
     const { user, ...schedule } = readClasses(await getPage(http, classSchedule.name, address, { redirects: 2 }));
     // An empty list may still be filling in, and problems are explained by the browser.
-    if (user === "GUEST" || !schedule.classes.some((c) => c.sections.length)) {
+    if (user === "GUEST" || !schedule.classes.length || !schedule.classes.every(isComplete)) {
       throw new SignInRequired("myUNT has to be opened in the browser.");
     }
     return checked(schedule);

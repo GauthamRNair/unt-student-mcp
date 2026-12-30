@@ -119,7 +119,7 @@ test("only this term's courses are read, and one refused course doesn't hide the
   const now = { name: "Now", start_at: inDays(-30), end_at: inDays(30) };
   const old = { name: "Old", start_at: inDays(-300), end_at: inDays(-200) };
   const api = {
-    get: async (path) => {
+    getList: async (path) => {
       if (path.startsWith("/api/v1/courses?")) return [{ id: 1, term: now }, { id: 2, term: old }, { id: 3, term: now }];
       if (path.startsWith("/api/v1/courses/3/")) throw new CanvasRefused("no");
       return [{ id: 9 }];
