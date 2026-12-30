@@ -149,6 +149,15 @@ export const canvas = (query) => ({
   },
 });
 
+/** Runs `work` for each item, a few at a time, so Canvas isn't flooded. Keeps the order. */
+export async function inBatches(items, work) {
+  const results = [];
+  for (let i = 0; i < items.length; i += PARALLEL) {
+    results.push(...(await Promise.all(items.slice(i, i + PARALLEL).map(work))));
+  }
+  return results;
+}
+
 /**
  * Lists courses with term and scores. Once a term ends, Canvas lists most courses
  * by id only, but still describes them when asked for one at a time.
@@ -158,17 +167,13 @@ export async function listCourses(api) {
   const courses = await api.get(`${API}courses?${include}&state[]=available&state[]=completed&per_page=100`);
   const unnamed = courses.filter((course) => !course.name);
   const details = new Map();
-  for (let i = 0; i < unnamed.length; i += PARALLEL) {
-    await Promise.all(
-      unnamed.slice(i, i + PARALLEL).map(async ({ id }) => {
-        try {
-          details.set(id, await api.get(`${API}courses/${id}?${include}`));
-        } catch (error) {
-          if (!(error instanceof CanvasRefused)) throw error;
-        }
-      })
-    );
-  }
+  await inBatches(unnamed, async ({ id }) => {
+    try {
+      details.set(id, await api.get(`${API}courses/${id}?${include}`));
+    } catch (error) {
+      if (!(error instanceof CanvasRefused)) throw error;
+    }
+  });
   return courses.map((course) => details.get(course.id) ?? course);
 }
 

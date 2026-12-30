@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { registerCanvasTools } from "./canvas-tools.js";
+import { registerCourseworkTools } from "./coursework-tools.js";
 import { mealPlan } from "./meal-plan.js";
 import { RecentAnswers } from "./recent.js";
 import { fresh, reply, replyWithRecent } from "./reply.js";
@@ -11,7 +12,7 @@ export const { version } = JSON.parse(readFileSync(new URL("../package.json", im
 
 const SIGN_IN_NOTE = "May open a browser window for the user to sign in to UNT.";
 
-export function createServer(session, { canvas = true } = {}) {
+export function createServer(session, { canvas = true, stores } = {}) {
   const server = new McpServer({ name: "unt-student-mcp", version });
   const recent = new RecentAnswers(session);
 
@@ -63,7 +64,10 @@ export function createServer(session, { canvas = true } = {}) {
       )
   );
 
-  if (canvas) registerCanvasTools(server, recent, SIGN_IN_NOTE);
+  if (canvas) {
+    registerCanvasTools(server, recent, SIGN_IN_NOTE);
+    registerCourseworkTools(server, recent, SIGN_IN_NOTE, stores);
+  }
 
   server.registerTool(
     "sign_out",
