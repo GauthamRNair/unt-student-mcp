@@ -83,7 +83,7 @@ export class Session {
 
     for (;;) {
       this.#reportLoop(source);
-      const attempt = await inTime(this.#tryHidden(source, { background }));
+      const attempt = await inTime(this.#tryWithoutWindow(source, { background }));
       if (!attempt) throw new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
       if (attempt.value) return attempt.value.result;
 
@@ -125,6 +125,16 @@ export class Session {
     throw loop.error;
   }
 
+  // Reads without a browser don't wait their turn, not even for a sign-in to another site.
+  async #tryWithoutWindow(source, options) {
+    const signingIn = this.#signIn?.source.name === source.name;
+    if (source.readDirectly && this.#signedIn.has(source.name) && !signingIn) {
+      const result = await this.#readDirectly(source);
+      if (result) return { result };
+    }
+    return this.#tryHidden(source, options);
+  }
+
   // Resolves to null when a sign-in window is open, including one this call opened.
   #tryHidden(source, { background }) {
     const run = this.#queue.then(async () => {
@@ -135,8 +145,7 @@ export class Session {
         return null;
       }
       try {
-        const direct = source.readDirectly && (await this.#readDirectly(source));
-        return { result: direct || (await this.#visit(source, { headless: true })) };
+        return { result: await this.#visit(source, { headless: true }) };
       } catch (error) {
         if (!(error instanceof SignInRequired)) throw error;
         if (!background) this.#startSignIn(source);
@@ -150,9 +159,11 @@ export class Session {
   // Resolves to null when only a browser can tell whether the session is still good.
   async #readDirectly(source) {
     const { connect, readTimeout, grace } = this.#options;
-    const http = (this.#http ??= await connect(this.#cookies));
+    const connection = (this.#http ??= { ready: connect(this.#cookies), reads: 0 });
+    connection.reads += 1;
     const tooLong = new UntError(`${source.name} is taking too long to respond. Try again in a minute.`);
     try {
+      const http = await connection.ready;
       const value = await Promise.race([
         source.readDirectly(http),
         sleep(readTimeout + grace, null, { ref: false }).then(() => {
@@ -161,19 +172,28 @@ export class Session {
       ]);
       const cookies = await http.storageState();
       // The user may have signed out in the meantime.
-      if (this.#http === http) this.#cookies = cookies;
+      if (this.#http === connection) this.#cookies = cookies;
       return value;
     } catch (error) {
       if (error instanceof SignInRequired) return null;
-      if (error === tooLong) this.#forgetHttp();
+      if (error === tooLong || !(error instanceof UntError)) this.#forgetHttp();
       if (error instanceof UntError) throw error;
       throw new UntError(`Could not read ${source.name}: ${withoutPrivateData(error.message)}`);
+    } finally {
+      connection.reads -= 1;
+      if (this.#http !== connection) this.#closeHttp(connection);
     }
   }
 
   #forgetHttp() {
-    this.#http?.dispose().catch(() => {});
+    const connection = this.#http;
     this.#http = null;
+    if (connection) this.#closeHttp(connection);
+  }
+
+  // Reads that are still using it finish first.
+  #closeHttp({ ready, reads }) {
+    if (!reads) ready.then((http) => http.dispose()).catch(() => {});
   }
 
   #startSignIn(source) {

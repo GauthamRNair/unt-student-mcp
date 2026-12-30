@@ -47,20 +47,20 @@ const summarize = ({ samples }) =>
 const current = results.at(-1);
 const now = summarize(current);
 const before = results.length > 1 ? summarize(results[0]) : null;
-const unit = (name) => (name === "Server memory" ? "MB" : "ms");
+const show = (name, value) => `${value < 0.5 ? "under 1" : Math.round(value)} ${name === "Server memory" ? "MB" : "ms"}`;
 const rows = [...now].map(([name, { median, slow, count }]) => {
   const cells = [name];
   const old = before?.get(name);
-  if (before) cells.push(old ? `${Math.round(old.median)} ${unit(name)}` : "new");
-  cells.push(`${Math.round(median)} ${unit(name)}`);
+  if (before) cells.push(old ? show(name, old.median) : "new");
+  cells.push(show(name, median));
   if (before) cells.push(old ? `${median > old.median ? "+" : ""}${Math.round((median / old.median - 1) * 100)}%` : "");
-  return [...cells, `${Math.round(slow)} ${unit(name)}`, count];
+  return [...cells, show(name, slow), count];
 });
 const header = ["", ...(before ? ["Before", "After", "Change"] : ["Median"]), "Slow end (90th percentile)", "Samples"];
 const table = [header, header.map((_, i) => (i ? "---:" : "---")), ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
 
 // Where the time goes in repeat calls, which are what people wait for most.
-const repeats = current.samples.filter((sample) => sample.phases && !/first call|Server|asked again/.test(sample.name));
+const repeats = current.samples.filter((sample) => sample.phases && !/first call|Server|asked again|at once/.test(sample.name));
 const phases = [...new Set(repeats.flatMap((sample) => Object.keys(sample.phases)))]
   .map((phase) => [phase, repeats.reduce((sum, sample) => sum + (sample.phases[phase] ?? 0), 0) / repeats.length])
   .sort((a, b) => b[1] - a[1]);
