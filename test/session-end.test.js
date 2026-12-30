@@ -62,7 +62,8 @@ test("the first read opens a window without trying a hidden browser first", asyn
   const { session, unt, windows } = setup(t);
   await session.read(mealPlan);
   assert.equal(windows.length, 1);
-  assert.equal(unt.visited.filter((path) => path === "mealplans.unt.edu/login.php").length, 2);
+  // To start, back from the login, and while the site gets the balances.
+  assert.equal(unt.visited.filter((path) => path === "mealplans.unt.edu/login.php").length, 3);
 });
 
 test("canvas: a hidden read stuck on a slow login page opens a window", async (t) => {

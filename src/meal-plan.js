@@ -3,6 +3,7 @@ import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 import { openPage } from "./open.js";
+import { formWith, targetOf, walk } from "./plain-sign-in.js";
 import { continueFront, rememberFront } from "./meal-plan-csv.js";
 
 const HOME = "https://mealplans.unt.edu";
@@ -46,12 +47,66 @@ export function readAccounts(html) {
 const isIncomplete = ({ balance, transactions }) =>
   balance === null || transactions.some(({ when, amount }) => !when || amount === null);
 
+const SSO = "https://sso.unt.edu";
+const MAX_CHECKS = 10;
+const CHECK_AGAIN_MS = 1000;
+
+/**
+ * Signs in with plain requests, the way the pages do it: UNT's sign-in, then a page that waits
+ * until the site has the balances. Resolves to the address of the balances, or to null as soon
+ * as anything is different. `login` says when the password is sent and what became of it.
+ */
+function signInDirectly(http, { user, password, sending, accepted, rejected, askedAgain }) {
+  let sent = false;
+  let through = false;
+  let checks = 0;
+  let front = null;
+  const next = async (page) => {
+    const { url, html, root } = page;
+    if (url.origin === SSO) {
+      if (through) return void (await askedAgain());
+      const login = formWith(page, "j_password");
+      if (login) {
+        if (sent) return void (await rejected());
+        if (login !== formWith(page, "j_username") || targetOf(page, login).origin !== SSO) return null;
+        sent = true;
+        await sending();
+        return { form: login, extra: { j_username: user, j_password: password } };
+      }
+      const result = formWith(page, "SAMLResponse");
+      if (result && sent) {
+        through = true;
+        await accepted();
+      }
+      // Before the login, a page that only checks what the browser can do.
+      const form = result ?? (sent ? null : formWith(page, "shib_idp_ls_supported"));
+      return form ? { form } : null;
+    }
+    if (url.pathname === "/login-check.php") {
+      const status = root.first("message")?.text();
+      if (status === "1") return { result: front };
+      return status !== "-1" && ++checks < MAX_CHECKS ? { open: url.href, wait: CHECK_AGAIN_MS } : null;
+    }
+    // The addresses are in the page's script. Those without a key only lead back to the login.
+    const [address, name] = /\/?(login|index)\.php\?skey=[^"'\s&]+[^"'\s]*/.exec(html) ?? [];
+    if (name === "login") return url.searchParams.has("skey") ? null : { open: address };
+    const check = /login-check\.php\?[^"'\s]*skey=[^"'\s&]+[^"'\s]*/.exec(html)?.[0];
+    if (!address || !check) return null;
+    front = new URL(address, url).href;
+    return { open: check };
+  };
+  // Duo comes only after the password was right.
+  const leaves = ({ host }) => (sent && host.endsWith(".duosecurity.com") ? accepted() : null);
+  return walk(http, mealPlan.url, { origins: [SSO, HOME], next, leaves });
+}
+
 export const mealPlan = {
   name: "UNT Meal Plans",
   site: "meal_plan",
   url: `${HOME}/login.php?cid=338`,
   // Where a saved login may be filled in, and the names of the fields there.
   login: { origin: "https://sso.unt.edu", user: "j_username", password: "j_password", button: 'button[name="_eventId_proceed"]' },
+  signInDirectly,
   // The login page asks for the password every time, even during a session.
   reopen: true,
   checkDirect: true,

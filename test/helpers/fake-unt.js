@@ -72,6 +72,22 @@ export const flexRows = [
 
 const signedOutPlan = page('<h1>My Meal Plan</h1><a href="login.php?cid=338&amp;">Log in</a>');
 
+// Waits until the site has the balances, and then opens them.
+const waitingPage = page(`<script>
+  function pollTaskmaster() {
+    const request = new XMLHttpRequest();
+    request.open("GET", "login-check.php?cid=338&skey=x", true);
+    request.onload = () => {
+      const status = request.responseXML.getElementsByTagName("message")[0].childNodes[0].nodeValue;
+      if (status == 1) window.location.href='index.php?skey=x&cid=338&';
+      else if (status == -1) window.location.href='login.php?cid=338&';
+      else setTimeout("pollTaskmaster()", 50);
+    };
+    request.send(null);
+  }
+  setTimeout("pollTaskmaster()", 50);
+</script>`);
+
 const section = (cls, row, number, classNumber, days, times, room) => `
   <tr id="STDNT_ENRL_SSVW$${cls}_row_${row}"><td>Section ${number} - Class Nbr ${classNumber}</td>
   <td><span id="DERIVED_SSR_FL_SSR_ST_END_DT1$${row}">01/14/2030 - 05/10/2030</span></td>
@@ -159,7 +175,7 @@ const api = {
 
 // The sign-in service first shows a loading page that submits itself.
 const loading = page(`Loading Session Information
-  <form method="post" action="${SSO}?execution=e1s1"><input type="hidden" name="_eventId_proceed"></form>
+  <form method="post" action="${SSO}?execution=e1s1"><input type="hidden" name="shib_idp_ls_supported"><input type="hidden" name="_eventId_proceed"></form>
   <script>document.forms[0].submit()</script>`);
 
 // It then hands the result to the meal plan site with a form that submits itself.
@@ -184,6 +200,7 @@ const assertion = page(`
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
  *   statement  function that returns a meal plan statement page for { start, end }
+ *   preparing  how many times the meal plan site says that it isn't ready after a sign-in, or -1 if it failed
  *   statementMenu  page that lists the meal plan accounts
  *   canvas     Canvas API responses by path, or functions that return them
  */
@@ -235,6 +252,11 @@ export function fakeUnt(site = {}) {
         }
         return asked(statement({ ...period, closing: "383.05", rows: flexRows }));
       }
+      if (url.pathname === "/login-check.php") {
+        const status = site.preparing > 0 ? 0 : site.preparing === -1 ? -1 : 1;
+        if (status === 0) site.preparing -= 1;
+        return { contentType: "text/xml", body: `<response><message>${status}</message></response>` };
+      }
       if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
         justSignedIn = !site.loop;
         const back = redirect(`${PLAN}/login.php?cid=338`);
@@ -243,7 +265,8 @@ export function fakeUnt(site = {}) {
       // The site asks for the password at every visit to this page, even when signed in.
       const accepted = justSignedIn;
       justSignedIn = false;
-      return accepted ? redirect(`${PLAN}/index.php?skey=x&cid=338`) : redirect(`${SSO}?SAMLRequest=x`);
+      if (url.searchParams.has("fullscreen")) return waitingPage;
+      return accepted ? page("<script>window.location.href='/login.php?skey=x&cid=338&fullscreen=1&wason=';</script>") : redirect(`${SSO}?SAMLRequest=x`);
     }
     if (url.href.startsWith(SSO)) {
       const step = url.searchParams.get("execution");
@@ -301,15 +324,20 @@ export function fakeUnt(site = {}) {
 
   // Requests made without a browser go over real HTTP to this computer, so their cost is real too.
   const server = createServer(async (incoming, answer) => {
+    let body = "";
+    for await (const part of incoming) body += part;
     await delay(incoming.headers["x-site"], incoming.url);
     const response = respond({
       url: () => `https://${incoming.headers["x-site"]}${incoming.url}`,
       method: () => incoming.method,
       headers: () => incoming.headers,
-      postData: () => null,
+      postData: () => body,
     });
     if (!response) return incoming.socket.destroy();
     direct.push(incoming.url);
+    // The browser can't be given a real redirect here, so its pages use a script. The real sites answer with one.
+    const to = /^<!doctype html><body><script>location\.replace\(("[^"]+")\)<\/script>/.exec(response.body)?.[1];
+    if (to) Object.assign(response, { status: 302, headers: { ...response.headers, location: JSON.parse(to) } });
     answer.writeHead(response.status ?? 200, { "content-type": response.contentType, ...response.headers });
     answer.end(response.body);
   });
@@ -320,15 +348,23 @@ export function fakeUnt(site = {}) {
     const home = `http://127.0.0.1:${server.address().port}`;
     const cookies = storageState.cookies.map((cookie) => ({ ...cookie, domain: "127.0.0.1", secure: false }));
     const http = await request.newContext({ storageState: { cookies, origins: [] } });
+    const gained = new Map();
+    const send = (method) => async (address, options) => {
+      const url = new URL(address);
+      const cookie = [...gained.values()].map(({ name, value }) => `${name}=${value}`).join("; ");
+      const response = await http[method](home + url.pathname + url.search, {
+        ...options,
+        headers: { ...options.headers, "x-site": url.host, ...(cookie && { cookie }) },
+      });
+      // These are for HTTPS only, so the client leaves them out here.
+      const [name, value] = response.headers()["set-cookie"]?.split(";")[0].split("=") ?? [];
+      if (name) gained.set(name, { name, value, domain: url.host, path: "/", expires: -1, httpOnly: false, secure: true, sameSite: "Lax" });
+      return response;
+    };
     return {
-      get: (address, options) => {
-        const url = new URL(address);
-        return http.get(home + url.pathname + url.search, {
-          ...options,
-          headers: { ...options.headers, "x-site": url.host },
-        });
-      },
-      storageState: async () => storageState,
+      get: send("get"),
+      post: send("post"),
+      storageState: async () => ({ ...storageState, cookies: [...storageState.cookies, ...gained.values()] }),
       dispose: () => http.dispose(),
     };
   };

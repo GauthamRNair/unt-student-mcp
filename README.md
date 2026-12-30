@@ -67,7 +67,7 @@ To update later, run the `npm install` command again.
 There are two ways to sign in, and asking a question never opens a window by itself:
 
 - **By hand:** if a sign-in is needed, your AI app asks whether you want to sign in now. If you say yes, a browser window opens on UNT's own sign-in page. Sign in there as usual and the window closes by itself.
-- **With a saved login (Windows):** the server signs in for you in a hidden browser, and nothing shows on your screen. See [Saving your login](#saving-your-login).
+- **With a saved login (Windows):** the server signs in for you, and nothing shows on your screen. See [Saving your login](#saving-your-login).
 
 Canvas, myUNT and the meal plan site have separate sign-ins. Each is needed again after you quit the app or when UNT ends the session.
 
@@ -81,7 +81,7 @@ myUNT and the meal plan site end every session after a short time. On Windows, y
 unt-student-mcp --save-login
 ```
 
-Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only filled in on `sso.unt.edu` and `my.unt.edu`, in a hidden browser. If UNT wants a Duo approval, the request comes to your phone, and the answer says so. If the server can't get past a page, it tells you, and you can sign in by hand.
+Windows asks for your EUID and password in its own window and keeps them in Credential Manager on this computer. They are only sent to `sso.unt.edu` and `my.unt.edu`. This works without a browser, and if a page isn't as expected, the server uses a hidden one. If UNT wants a Duo approval, the request comes to your phone, and the answer says so. If the server can't get past a page, it tells you, and you can sign in by hand.
 
 UNT can lock an account after several failed sign-ins. If UNT doesn't accept the saved login, the server tries it once and never again until you save a new one. Other programs that run under your Windows account can read Credential Manager too, so don't use this on a shared account. `unt-student-mcp --forget-login` deletes every saved login.
 

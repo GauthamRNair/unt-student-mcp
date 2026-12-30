@@ -26,6 +26,13 @@ const hostOf = (url) => new URL(url).host;
 
 const APPROVAL = Symbol("approval");
 
+const loopOf = ({ name }) =>
+  new SignInLoop(
+    `${name} asked for the sign-in again after it was submitted. ` +
+      "The cause isn't known. If the user is on a VPN, turning it off may help. " +
+      "Don't retry more than once, because repeated sign-ins can lock the account."
+  );
+
 // For a tool call that can't wait any longer.
 const whatToWaitFor = ({ source: { name }, window, approving }) =>
   window
@@ -61,6 +68,8 @@ const close = (target) =>
  * findAddress can give the address to read directly, if it isn't the page's own.
  * A sign-in starts at signInUrl, if there is one. passOver names a page
  * that isn't needed on the way, and the address to open instead.
+ * With signInDirectly, a saved login is first tried without a browser. If a site turns out
+ * to need one, the browser takes over with the same cookies.
  * `login` says where a saved login may be used. Without it, the student always signs in by hand.
  * Canvas signs in at Microsoft, with a login of its own.
  */
@@ -69,6 +78,8 @@ export class Session {
   // Where each signed-in site was last read.
   #signedIn = new Map();
   #signIn = null;
+  // Sites whose sign-in didn't get through without a browser.
+  #needBrowser = new Set();
   #loop = null;
   #queue = Promise.resolve();
   #browsers = new Set();
@@ -154,6 +165,8 @@ export class Session {
     const signIn = this.#signIn;
     this.#takeIdle();
     this.#restored = Promise.resolve();
+    if (signIn) signIn.cancelled = true;
+    await signIn?.http?.dispose().catch(() => {});
     await Promise.all([...this.#browsers].map(close));
     await signIn?.result.catch(() => {});
     this.#forgetHttp();
@@ -284,7 +297,7 @@ export class Session {
     let askForApproval;
     const approval = new Promise((resolve) => (askForApproval = () => resolve(APPROVAL)));
     const signIn = { source, window, approval, askForApproval, approving: false };
-    const result = this.#visit(source, { signIn, saved }).finally(() => {
+    const result = this.#signInTo(source, { signIn, saved }).finally(() => {
       this.#signIn = null;
     });
     result.catch((error) => {
@@ -292,6 +305,65 @@ export class Session {
     });
     signIn.result = result;
     this.#signIn = signIn;
+  }
+
+  async #signInTo(source, { signIn, saved }) {
+    if (saved && source.signInDirectly && !this.#needBrowser.has(source.site)) {
+      const { address, failed } = await this.#signInDirectly(source, { signIn, saved });
+      if (signIn.cancelled) throw new UntError("The sign-in was stopped.");
+      const read = address && (await this.#readDirectly(source));
+      if (read) return read;
+      // Trying it again would only take longer, and with Duo it would ask the student twice.
+      if (!address && !failed) this.#needBrowser.add(source.site);
+    }
+    return this.#visit(source, { signIn, saved });
+  }
+
+  // Resolves to the address to read from, or to none if the browser has to do it. `failed` means
+  // that the connection did. The password is sent once. The browser may use it again only if it
+  // hasn't been sent or was accepted.
+  async #signInDirectly(source, { signIn, saved }) {
+    const login = await saved.load();
+    if (!login) throw this.#needsStudent(source);
+    let state = "unused";
+    const became = (what, tell) => async () => {
+      state = what;
+      await tell();
+    };
+    let address = null;
+    let failed = false;
+    let http;
+    try {
+      http = await this.#options.connect(this.#cookies ?? { cookies: [], origins: [] });
+      signIn.http = http;
+      if (signIn.cancelled) throw new Error("stopped");
+      address = await source.signInDirectly(http, {
+        ...login,
+        sending: became("sent", saved.trying),
+        accepted: became("accepted", saved.accepted),
+        rejected: became("rejected", saved.rejected),
+        // It stays unused for a while, like after any sign-in that didn't finish.
+        askedAgain: became("asked again", saved.trying),
+      });
+      const cookies = await http.storageState();
+      if (state === "accepted") {
+        this.#cookies = cookies;
+        signIn.accepted = true;
+      }
+    } catch {
+      // The browser finds out what is wrong, and can explain it. This error could quote the cookies.
+      failed = true;
+    } finally {
+      await http?.dispose().catch(() => {});
+    }
+    if (state === "asked again") throw loopOf(source);
+    if (state === "sent" || state === "rejected") {
+      throw this.#needsStudent(source, state === "sent" ? " The saved login was sent, but the site didn't answer as expected." : "");
+    }
+    this.#forgetHttp();
+    // These addresses gave the same as the browser on the real sites, so they aren't compared again.
+    if (address) this.#signedIn.set(source.name, { address, reader: source.createReader, agreed: true });
+    return { address, failed };
   }
 
   #needsStudent(source, why = "") {
@@ -451,7 +523,9 @@ export class Session {
 
     if (source.passOver) await passOver(page, source.passOver);
     const reopened = !current && source.reopen && last?.address;
-    await this.#open(page, source, reopened || (current && source.signInUrl) || source.url);
+    // The sign-in page would ask for the login again, even right after it was accepted.
+    const signInUrl = current && !current.accepted ? source.signInUrl : null;
+    await this.#open(page, source, reopened || signInUrl || source.url);
     while (Date.now() < deadline) {
       let value;
       try {
@@ -460,11 +534,7 @@ export class Session {
           if (hostOf(page.url()) !== site) {
             if (signIn === "start") signIn = "asked";
             if (signIn === "away") {
-              throw new SignInLoop(
-                `${source.name} asked for the sign-in again after it was submitted. ` +
-                  "The cause isn't known. If the user is on a VPN, turning it off may help. " +
-                  "Don't retry more than once, because repeated sign-ins can lock the account."
-              );
+              throw loopOf(source);
             }
           }
           if (!microsoft && use === "sent" && (await isAskedAgain(page))) {

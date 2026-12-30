@@ -3,9 +3,12 @@ import { getPage } from "./direct.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { parseHtml } from "./html.js";
 import { openPage } from "./open.js";
+import { formWith, targetOf, walk } from "./plain-sign-in.js";
 
 const HOME = "https://my.unt.edu";
 const LOGIN = `${HOME}/psp/ps/?cmd=login&languageCd=ENG`;
+// Where a login leads.
+const HOME_PAGE = "/psc/ps/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL";
 // The page behind the "Classes & Enrollment" tile.
 const CLASSES =
   `${HOME}/psc/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL` +
@@ -153,14 +156,48 @@ function createReader(last) {
   };
 }
 
+// The list for the term that myUNT opens by default, without the page around it.
+const LIST = `${HOME}/psc/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&ICAJAX=1&ICMDTarget=start`;
+
+/**
+ * Signs in with plain requests. The login page has one ordinary form. Resolves to the address of
+ * the class list, or to null as soon as anything is different.
+ */
+function signInDirectly(http, { user, password, sending, accepted, rejected }) {
+  let sent = false;
+  const next = async (page) => {
+    const login = formWith(page, "userid");
+    if (login) {
+      if (sent) return void (await rejected());
+      if (login !== formWith(page, "pwd") || targetOf(page, login).origin !== HOME) return null;
+      sent = true;
+      await sending();
+      // The page's own script fills in the time zone.
+      return { form: login, extra: { userid: user, pwd: password, timezoneOffset: String(new Date().getTimezoneOffset()) } };
+    }
+    if (!sent || page.url.pathname !== new URL(LIST).pathname) return null;
+    if (readClasses(page.html).user === "GUEST") return null;
+    await accepted();
+    return { result: LIST };
+  };
+  // Only a login that was right leads to the home page, which isn't needed itself.
+  const instead = async ({ pathname }) => {
+    if (!sent || pathname !== HOME_PAGE) return null;
+    await accepted();
+    return LIST;
+  };
+  return walk(http, LOGIN, { origins: [HOME], next, instead });
+}
+
 export const classSchedule = {
   name: "myUNT",
   site: "myunt",
   url: CLASSES,
   // Signed-out visitors get a public version of the class page, which takes long and has no login form.
   signInUrl: LOGIN,
+  signInDirectly,
   // The home page after the login keeps the browser busy for seconds, and nothing on it is needed.
-  passOver: { path: "/psc/ps/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL", to: CLASSES },
+  passOver: { path: HOME_PAGE, to: CLASSES },
   login: { origin: "https://my.unt.edu", user: "userid", password: "pwd", button: 'input[type="submit"]' },
   createReader,
   checkDirect: true,
