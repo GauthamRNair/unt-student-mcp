@@ -13,9 +13,13 @@ const REDIRECT_MS = 8_000;
 const CLOSE_MS = 5_000;
 // How long a sign-in with a saved login may stay on one page before its window is shown.
 const SHOW_MS = 20_000;
+<<<<<<< HEAD
 // How long it may take in total. The window has to be there once a tool asks the user to finish in it.
 const SHOW_ANYWAY_MS = 45_000;
 // A blank page normally opens within a second or two.
+=======
+// A blank page normally opens within a second or two. The last try gets twice as long, for a busy computer.
+>>>>>>> faster-first-reads
 const BLANK_PAGE_MS = 10_000;
 
 const PAGE_REPLACED = /context was destroyed|another navigation|page is navigating|ERR_ABORTED/;
@@ -403,7 +407,7 @@ export class Session {
       };
       let opened;
       try {
-        opened = await Promise.race([open(), sleep(blankPageTimeout, null, { ref: false })]);
+        opened = await Promise.race([open(), sleep(blankPageTimeout * (tries === 2 ? 2 : 1), null, { ref: false })]);
       } catch (error) {
         if (error instanceof UntError) throw error;
         // A kept browser may have crashed or been ended since the last read.
