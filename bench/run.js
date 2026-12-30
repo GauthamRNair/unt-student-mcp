@@ -71,7 +71,7 @@ const table = tableOf(header, rows);
 // Live calls with the delays of the real sites. Answers from memory don't belong here.
 const real = [];
 if (args.includes("--real")) {
-  for (const network of ["us", "india"]) {
+  for (const network of ["us", "distant"]) {
     const live = rowsOf(await compare(network, 2)).filter(([name]) => !/Server|first call|asked again/.test(name));
     const columns = before ? 4 : 2;
     real.push(`**Live calls with ${NETWORKS[network].about}**\n\n${tableOf(header.slice(0, columns), live.map((row) => row.slice(0, columns)))}\n`);
