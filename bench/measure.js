@@ -9,17 +9,29 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { fakeUnt, json, signInByHand } from "../test/helpers/fake-unt.js";
+import { fakeUnt, json, signInByHand, statement } from "../test/helpers/fake-unt.js";
 
 // How long each answer takes. "even" makes extra requests easy to see, and stays the same so results can be compared.
-// The others are what the real sites took on 2026-12-29, signed out and on a connection that was already open:
-// "us" from a machine in Virginia, "far" from a laptop whose traffic went through India.
-const slowness = (canvas, mealPlan, myUnt) => (host) =>
-  host === "unt.instructure.com" ? canvas : host === "mealplans.unt.edu" ? mealPlan : host === "my.unt.edu" ? myUnt : 100;
+// "india" is what the real sites took on 2026-12-30, signed in, from a laptop in India. "us" is an estimate: the same
+// times, less the difference one trip makes between India and a machine in Virginia (271, 242 and 227 ms, measured
+// signed out). Nobody has measured the signed-in sites from the US.
+const slowness = ({ canvas, front, statement, csv, myUnt }) => (host, path) => {
+  if (host === "unt.instructure.com") return canvas;
+  if (host === "my.unt.edu") return myUnt;
+  if (host !== "mealplans.unt.edu") return 100;
+  if (path.includes("format=csv")) return csv;
+  return path.startsWith("/statementdetail.php") ? statement : front;
+};
 export const NETWORKS = {
   even: { about: "100 ms for every answer", slow: 100 },
-  us: { about: "delays measured from the US: Canvas 34 ms, meal plan 120 ms, myUNT 90 ms", slow: slowness(34, 120, 90) },
-  far: { about: "delays measured from the laptop: Canvas 305 ms, meal plan 885 ms, myUNT 740 ms", slow: slowness(305, 885, 740) },
+  us: {
+    about: "delays estimated for the US: Canvas 90 ms, meal plan 950 ms, statement 1,750 ms, its CSV 160 ms, myUNT 680 ms",
+    slow: slowness({ canvas: 90, front: 950, statement: 1750, csv: 160, myUnt: 680 }),
+  },
+  india: {
+    about: "delays measured from India: Canvas 360 ms, meal plan 1,200 ms, statement 2,000 ms, its CSV 400 ms, myUNT 910 ms",
+    slow: slowness({ canvas: 360, front: 1200, statement: 2000, csv: 400, myUnt: 910 }),
+  },
 };
 const REPEATS = 2;
 
@@ -56,6 +68,15 @@ const hiddenIds = many(14, (n) => 300 + n);
 const hiddenCourses = {
   "/api/v1/courses": json([...ids.slice(0, 10).map((id) => ({ id, name: `Example ${id}`, term: past })), ...hiddenIds.map((id) => ({ id }))]),
   ...Object.fromEntries(hiddenIds.map((id) => [`/api/v1/courses/${id}`, noAccess])),
+};
+// One Flex account with 51 purchases in the period, of which the front page shows the latest five.
+const purchases = many(51, (n) => [`Mar ${28 - Math.floor(n / 2)}, 2030 ${n % 2 ? "08:15AM" : "12:40PM"}`, `Example ${n}`, "-5.00", (95 + 5 * n).toFixed(2)]);
+const tableRow = ([when, what, amount]) =>
+  `<tr><td class="jsa_month">${when.replace(/^Mar (\d+), /, "3/$1/")}</td><td class="jsa_desc">${what}</td><td class="jsa_amount">${amount}</td></tr>`;
+const oneAccount = {
+  mealPlan: `<h3 class="table-heading">Flex</h3><table>${[["", "Current Balance", "$100.00"], ...purchases.slice(0, 5)].map(tableRow).join("")}</table>
+    <a href="statementnew.php?acct=4">Statements</a>`,
+  statement: (dates) => statement({ ...dates, opening: "355.00", closing: "100.00", rows: purchases }),
 };
 const COURSEWORK = [["get_whats_due"], ["get_changes"]];
 // get_changes saves the time of the last check. Keep that away from the real one.
@@ -175,7 +196,8 @@ export async function measure(root, { profile = false, network = "even" } = {}) 
   samples.push({ name: "Server start", ms, phases: {} }, { name: "Server memory", megabytes: memory });
 
   const { spans, launch, connect } = recorder();
-  const unt = fakeUnt({ slow: NETWORKS[network].slow, canvas: network === "even" ? canvasData : { ...canvasData, ...realCourses } });
+  const site = network === "even" ? { canvas: canvasData } : { canvas: { ...canvasData, ...realCourses }, ...oneAccount };
+  const unt = fakeUnt({ slow: NETWORKS[network].slow, ...site });
   const session = new Session({
     launch: launch(launchBrowser),
     connect: connect(unt.connect),

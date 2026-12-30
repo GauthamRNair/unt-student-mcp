@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { isDate, monthsBefore, toIso, today } from "../src/dates.js";
-import { accountsIn, mealPlanHistory, toHistory } from "../src/meal-plan-history.js";
+import { accountsIn, countNew, parseStatementCsv } from "../src/meal-plan-csv.js";
+import { mealPlanHistory, toHistory } from "../src/meal-plan-history.js";
 import { createServer } from "../src/server.js";
 import { flexRows, statement } from "./helpers/fake-unt.js";
 import { setup } from "./helpers/setup.js";
@@ -68,7 +69,7 @@ test("an account without a statement and an unknown page are reported", async (t
   await assert.rejects(session.read(mealPlanHistory(period)), /HTTP 500/);
 });
 
-test("later reads need no browser and request only the statements", async (t) => {
+test("later reads need no browser and request only the CSV", async (t) => {
   const { session, unt } = setup(t);
   const read = () => session.read(mealPlanHistory(period));
   const first = await read();
@@ -79,7 +80,74 @@ test("later reads need no browser and request only the statements", async (t) =>
   assert.deepEqual(await read(), first);
   assert.ok(Date.now() - start < 750, "steps of 400 ms ran one after another");
   assert.equal(unt.direct.length - direct, 2);
-  assert.ok(unt.direct.slice(direct).every((path) => path.startsWith("/statementdetail.php")));
+  assert.ok(unt.direct.slice(direct).every((path) => /^\/statementdetail\.php.*format=csv/.test(path)));
+});
+
+// Newest first, with the balance worked out from the oldest up.
+const withBalances = (rows) => {
+  let balance = 0;
+  return rows
+    .toReversed()
+    .map(([when, what, amount]) => [when, what, amount.toFixed(2), (balance += amount).toFixed(2)])
+    .toReversed();
+};
+
+test("the CSV brings in new transactions, but never replaces what the page showed", async (t) => {
+  const { session, unt } = setup(t);
+  let page = withBalances([["Mar 1, 2030 12:05PM", 'Example "Grill", North', -12], ["Feb 26, 2030 06:48PM", "Deposit", 400]]);
+  let csv = null;
+  unt.site.statement = (dates) => {
+    const answer = statement({ ...dates, closing: page[0][3], rows: page });
+    return csv ? { ...answer, csv: statement({ ...dates, closing: "", rows: csv }).csv } : answer;
+  };
+  const read = async () => (await session.read(mealPlanHistory(period))).accounts[0];
+  const usedCsv = async () => {
+    const before = unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length;
+    const account = await read();
+    // Two accounts, so two requests when the CSV is enough.
+    return [account, unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length - before === 2];
+  };
+  assert.equal((await read()).transactions[0].description, 'Example "Grill", North');
+  page = withBalances([["Mar 2, 2030 07:47AM", "Example Cafe", -5], ...page.map(([when, what, amount]) => [when, what, Number(amount)])]);
+  const [account, fast] = await usedCsv();
+  assert.equal(fast, true);
+  assert.deepEqual(account.transactions.map((x) => x.balance_after), [383, 388, 400]);
+  assert.deepEqual([account.complete, account.opening_balance, account.closing_balance], [true, 0, 383]);
+
+  // A CSV with a gap, with less than the page had, or that isn't a CSV at all sends the reader back to the page.
+  for (const bad of [page.toSpliced(1, 1), page.slice(0, 1), page.slice(0, 2)]) {
+    csv = bad;
+    const [again, wasFast] = await usedCsv();
+    assert.equal(wasFast, false);
+    assert.equal(again.transactions.length, 3);
+    csv = null;
+    await read();
+  }
+});
+
+test("the CSV is read completely or not at all", () => {
+  const header = "Date,Description,Amount,Balance";
+  assert.deepEqual(parseStatementCsv(`\ufeff${header}\r\n2030-03-01 12:05:09,"Grill ""A"", North","-1,012.00",388.00\r\n`), [
+    { when: "2030-03-01T12:05", description: 'Grill "A", North', amount: -1012, balance_after: 388 },
+  ]);
+  assert.deepEqual(parseStatementCsv(header), []);
+  for (const line of ["2030-03-01,A,-1.00,5.00", "2030-03-01 12:05:09,A,-1.00", "2030-03-01 12:05:09,A,x,5.00", "2030-03-01 12:05:09,A,B,-1.00,5.00", '2030-03-01 12:05:09,"A,-1.00,5.00']) {
+    assert.equal(parseStatementCsv(`${header}\n${line}`), null, line);
+  }
+  assert.equal(parseStatementCsv("<html>Log in</html>"), null);
+  assert.equal(parseStatementCsv(""), null);
+});
+
+test("new transactions are counted only when the old ones are all there and the balances add up", () => {
+  const list = withBalances([["c", "C", -1], ["b", "B", -2], ["a", "A", 10]]).map(([when, description, amount, balance]) => ({
+    when, description, amount: Number(amount), balance_after: Number(balance),
+  }));
+  assert.equal(countNew(list, list), 0);
+  assert.equal(countNew(list, list.slice(1)), 1);
+  assert.equal(countNew(list, list.slice(1, 2)), 1);
+  assert.equal(countNew(list.slice(1), list), null);
+  assert.equal(countNew([list[0], list[2]], list.slice(2)), null);
+  assert.equal(countNew(list, []), null);
 });
 
 test("a statement that doesn't add up without a browser is read again in the browser", async (t) => {
@@ -87,9 +155,10 @@ test("a statement that doesn't add up without a browser is read again in the bro
   await session.read(mealPlanHistory(period));
   unt.site.statement = ({ start, end }) => statement({ start, end, closing: "383.05", rows: flexRows.slice(1) });
   const pages = unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length;
+  // Two accounts, each tried as a CSV, then as a page, then in the browser.
   const { accounts } = await session.read(mealPlanHistory(period));
   assert.equal(accounts[0].complete, false);
-  assert.equal(unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length - pages, 4);
+  assert.equal(unt.visited.filter((path) => path.endsWith("/statementdetail.php")).length - pages, 6);
 });
 
 test("account numbers are found in links, forms and scripts", () => {
@@ -109,7 +178,7 @@ test("without any account number, the usual one is used only if its balance is o
   const { accounts } = await session.read(mealPlanHistory(period));
   assert.deepEqual(accounts.map((account) => [account.name, account.complete]), [["Flex MP", true]]);
   unt.site.mealPlan = front("20.00");
-  await assert.rejects(session.read(mealPlanHistory(period)), /no accounts could be found/);
+  await assert.rejects(session.read(mealPlanHistory({ ...period, start: "2030-01-02" })), /no accounts could be found/);
 });
 
 test("the tool covers six months by default and can pick one account", async (t) => {
