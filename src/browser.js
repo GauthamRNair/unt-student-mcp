@@ -55,6 +55,27 @@ export async function showWindow(page, shown) {
   } catch {}
 }
 
+/**
+ * Opens `to` in place of a page that the site leads to, before that page is requested. Only the
+ * first time, so a site that insists on the page gets its way. If the browser can't do that,
+ * the page simply loads.
+ */
+export async function passOver(page, { path, to }) {
+  try {
+    const { origin } = new URL(to);
+    const devtools = await page.context().newCDPSession(page);
+    devtools.on("Fetch.requestPaused", ({ requestId }) => {
+      const location = { name: "Location", value: to };
+      devtools
+        .send("Fetch.fulfillRequest", { requestId, responseCode: 302, responseHeaders: [location] })
+        .catch(() => devtools.send("Fetch.continueRequest", { requestId }))
+        .then(() => devtools.send("Fetch.disable"))
+        .catch(() => {});
+    });
+    await devtools.send("Fetch.enable", { patterns: [{ urlPattern: `${origin}${path}*`, resourceType: "Document" }] });
+  } catch {}
+}
+
 async function start(candidate, { headless, timeout }) {
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ ...candidate, headless, timeout });

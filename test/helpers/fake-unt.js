@@ -163,6 +163,7 @@ const assertion = page(`
  *   offline    host that can't be reached
  *   slow       milliseconds before each page answers, or a function that gives them for a host and path
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
+ *   classesLeadHome  whether the class page sends the browser back to that page
  *   home       HTML of the page a myUNT login leads to
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
@@ -244,7 +245,7 @@ export function fakeUnt(site = {}) {
       if (!signedIn("myunt")) return shell("GUEST", "Class search");
       if (url.href === MYUNT_HOME) return site.home === undefined ? shell("student", "Home") : page(site.home);
       const list = site.schedule ?? classList;
-      if (url.pathname.endsWith("SSR_START_PAGE_FL.GBL")) return redirect(`${MYUNT}/psc/ps_newwin${MYUNT_PAGES}SSR_MD_SP_FL.GBL?Action=U`);
+      if (url.pathname.endsWith("SSR_START_PAGE_FL.GBL")) return site.classesLeadHome ? redirect(MYUNT_HOME) : redirect(`${MYUNT}/psc/ps_newwin${MYUNT_PAGES}SSR_MD_SP_FL.GBL?Action=U`);
       if (url.pathname.endsWith("SSR_MD_SP_FL.GBL")) return classFrame(list);
       const part = `<?xml version="1.0"?><PAGE id="start"><GENSCRIPT id="script"><![CDATA[if (1 < 2) start();]]></GENSCRIPT><FIELD id="win3"><![CDATA[${list}]]></FIELD></PAGE>`;
       return url.searchParams.has("ICAJAX") ? { contentType: "text/xml", body: part } : shell("student", list);
@@ -312,14 +313,6 @@ export function fakeUnt(site = {}) {
     visited,
     // Addresses read without a browser.
     direct,
-    // The meal plan site gets two more requests after a sign-in, and the statement menu is the last.
-    followed: async () => {
-      const giveUp = Date.now() + 10_000;
-      while (!direct.some((path) => path.startsWith("/statementnew.php"))) {
-        if (Date.now() > giveUp) throw new Error("nothing was requested after the sign-in");
-        await sleep(20);
-      }
-    },
     // Every login that was sent.
     logins,
     connect,

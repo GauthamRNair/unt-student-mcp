@@ -16,7 +16,6 @@ test("an expired session asks for a new sign-in", async (t) => {
 test("meal plan: repeat reads don't go back through the login page", async (t) => {
   const { session, unt, windows } = setup(t);
   const accounts = await session.read(mealPlan);
-  await unt.followed();
   unt.visited.length = 0;
   assert.deepEqual(await session.read(mealPlan), accounts);
   assert.deepEqual(unt.visited, ["mealplans.unt.edu/index.php"]);

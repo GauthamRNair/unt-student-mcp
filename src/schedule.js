@@ -10,9 +10,6 @@ const LOGIN = `${HOME}/psp/ps/?cmd=login&languageCd=ENG`;
 const CLASSES =
   `${HOME}/psc/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_START_PAGE_FL.GBL` +
   "?GMenu=SSR_STUDENT_FL&GComp=SSR_START_PAGE_FL&GPage=SSR_START_PAGE_FL&scname=CS_SSR_MANAGE_CLASSES_NAV";
-// Where a login leads.
-const HOME_PAGE = "/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL";
-const MAX_REOPENED = 4;
 
 const EMPTY_AFTER_MS = 10_000;
 // How long the list must stay the same to count as complete.
@@ -115,7 +112,6 @@ export function findListAddress(html) {
 }
 
 function createReader(last) {
-  let askedLogin = false;
   let openedLogin = false;
   let reopened = 0;
   let arrivedAt = null;
@@ -124,17 +120,7 @@ function createReader(last) {
 
   return async (page) => {
     const url = new URL(page.url());
-    if (url.origin !== HOME) return null;
-    if (await page.locator("#userid").count()) {
-      askedLogin = true;
-      return null;
-    }
-    const openClasses = async () => {
-      if (reopened++ < MAX_REOPENED) await openPage(page, CLASSES);
-      return null;
-    };
-    // The home page after the login takes seconds to load, and nothing on it is needed.
-    if (askedLogin && url.pathname.endsWith(HOME_PAGE)) return openClasses();
+    if (url.origin !== HOME || (await page.locator("#userid").count())) return null;
 
     const { user, ...schedule } = readClasses(await page.content());
     if (!user) return null;
@@ -146,7 +132,10 @@ function createReader(last) {
       }
       return null;
     }
-    if (!url.pathname.includes("SSR_STUDENT_FL")) return openClasses();
+    if (!url.pathname.includes("SSR_STUDENT_FL")) {
+      if (reopened++ < 2) await openPage(page, CLASSES);
+      return null;
+    }
 
     // The list fills in after the page loads, so wait until it stops changing.
     arrivedAt ??= Date.now();
@@ -169,6 +158,8 @@ export const classSchedule = {
   url: CLASSES,
   // Signed-out visitors get a public version of the class page, which takes long and has no login form.
   signInUrl: LOGIN,
+  // The home page after the login keeps the browser busy for seconds, and nothing on it is needed.
+  passOver: { path: "/psc/ps/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL", to: CLASSES },
   login: { origin: "https://my.unt.edu", user: "userid", password: "pwd", button: 'input[type="submit"]' },
   createReader,
   checkDirect: true,
