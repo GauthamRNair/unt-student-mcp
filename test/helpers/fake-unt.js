@@ -30,6 +30,31 @@ const balances = page(`
   <h3 class="table-heading">Meal Swipes</h3>
   <table><tbody>${transaction("", "Current Balance", "Unlimited")}</tbody></table>`);
 
+// Links to only one of the accounts, so the rest have to come from the statement menu.
+const planLinks = '<a href="statementnew.php?cid=338&amp;skey=x&amp;acct=4">Statements</a>';
+const statementMenu = page(`<a href="statementdetail.php?cid=338&amp;skey=x&amp;acct=4">Flex</a>
+  <a href="statementdetail.php?cid=338&amp;skey=x&amp;acct=7">Swipes</a>`);
+
+const statementRow = (when, description, amount, balance) => `<tr><td>${when}</td><td>${description}</td>
+  <td>${amount}<div>Transaction Balance<span>${balance}</span></div></td><td>${balance}</td></tr>`;
+const longDate = (date) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "2-digit" });
+
+/** A statement page. `rows` are [when, description, amount, balance], newest first. */
+export const statement = ({ name = "Flex MP", start, end, opening = "0.00", closing, rows }) =>
+  page(`<h2>Account Activity</h2><p>${longDate(start)} thru ${longDate(end)}</p>
+    <div>Account Holder: Example Student</div><div>Account Name: ${name}</div><div>Account Number: XXXX0000</div>
+    <div>Current Balance: ${closing}</div>
+    <p>Your beginning balance this period was:</p><b>${opening}</b><p>Your ending balance is:</p><b>${closing}</b>
+    <table><thead><tr><th>Date/Time</th><th>Description</th><th>Amount</th><th></th></tr></thead>
+    <tbody>${rows.map((row) => statementRow(...row)).join("")}</tbody></table>`);
+
+export const flexRows = [
+  ["Mar 2, 2030 07:47AM", "Example Cafe 02", "-4.95", "383.05"],
+  ["Mar 1, 2030 12:05PM", "Example Grill", "-12.00", "388.00"],
+  ["Feb 26, 2030 06:48PM", "Deposit", "400.00", "400.00"],
+];
+
 const signedOutPlan = page('<h1>My Meal Plan</h1><a href="login.php?cid=338&amp;">Log in</a>');
 
 const section = (cls, row, number, classNumber, days, times, room) => `
@@ -115,6 +140,8 @@ const assertion = page(`
  *   slowLogin  milliseconds Canvas's login service takes to move on, once
  *   mealPlan   HTML to show in place of the balances
  *   schedule   HTML to show in place of the class list
+ *   statement  function that returns a meal plan statement page for { start, end }
+ *   statementMenu  page that lists the meal plan accounts
  *   canvas     Canvas API responses by path, or functions that return them
  */
 export function fakeUnt(site = {}) {
@@ -140,7 +167,17 @@ export function fakeUnt(site = {}) {
     if (url.origin === PLAN) {
       if (url.pathname === "/index.php") {
         if (!signedIn("plan") || !url.searchParams.get("skey")) return signedOutPlan;
-        return site.mealPlan === undefined ? balances : page(site.mealPlan);
+        return site.mealPlan === undefined ? { ...balances, body: balances.body + planLinks } : page(site.mealPlan);
+      }
+      if (url.pathname.startsWith("/statement")) {
+        if (!signedIn("plan") || !url.searchParams.get("skey")) return signedOutPlan;
+        if (url.pathname === "/statementnew.php") return site.statementMenu ?? statementMenu;
+        const period = { start: url.searchParams.get("startdate"), end: url.searchParams.get("enddate") };
+        if (site.statement) return site.statement(period);
+        if (url.searchParams.get("acct") === "7") {
+          return statement({ ...period, name: "Meal Swipes", opening: "10", closing: "9", rows: [["Mar 1, 2030 08:00AM", "Example Hall", "-1", "9"]] });
+        }
+        return statement({ ...period, closing: "383.05", rows: flexRows });
       }
       if (url.pathname === "/Shibboleth.sso/SAML2/POST") {
         justSignedIn = !site.loop;

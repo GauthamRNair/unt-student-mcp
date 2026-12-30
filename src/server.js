@@ -3,13 +3,18 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { registerCanvasTools } from "./canvas-tools.js";
 import { registerCourseworkTools } from "./coursework-tools.js";
+import { addDays, isDate, monthsBefore, today } from "./dates.js";
+import { UntError } from "./errors.js";
 import { mealPlan } from "./meal-plan.js";
+import { mealPlanHistory } from "./meal-plan-history.js";
 import { RecentAnswers } from "./recent.js";
 import { fresh, reply, replyWithRecent } from "./reply.js";
 import { classSchedule } from "./schedule.js";
 
 export const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
+// Long enough to cover a term.
+const HISTORY_MONTHS = 6;
 const SIGN_IN_NOTE = "May open a browser window for the user to sign in to UNT.";
 
 export function createServer(session, { canvas = true, stores } = {}) {
@@ -20,9 +25,9 @@ export function createServer(session, { canvas = true, stores } = {}) {
     "get_meal_plan",
     {
       title: "Get meal plan",
-      description: `The user's UNT meal plan balances (Flex, Dining Dollars, swipes) and recent transactions, newest first. Amounts are in dollars unless the plan counts swipes, and spending is negative. ${SIGN_IN_NOTE}`,
+      description: `The user's UNT meal plan balances (Flex, Dining Dollars, swipes) and the last few transactions, newest first. For more than the last few, use get_meal_plan_history. Amounts are in dollars unless the plan counts swipes, and spending is negative. ${SIGN_IN_NOTE}`,
       inputSchema: {
-        transactions: z.number().int().min(0).max(50).default(10).describe("Most recent transactions per account. The site itself may list only the last few"),
+        transactions: z.number().int().min(0).max(50).default(10).describe("Most recent transactions per account. This page lists only the last few"),
         fresh,
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -35,6 +40,39 @@ export function createServer(session, { canvas = true, stores } = {}) {
             ...account,
             transactions: account.transactions.slice(0, transactions),
           }))
+      )
+  );
+
+  server.registerTool(
+    "get_meal_plan_history",
+    {
+      title: "Get meal plan history",
+      description:
+        "Every UNT meal plan transaction in a period, newest first, with the balance after each. Covers the last 6 months unless dates are given. " +
+        "The balances are checked against each other: if `complete` is false, tell the user what `problem` says and don't treat the list as the full history. " +
+        "The same transaction always has the same when, description, amount and balance_after, so together they can be used to find new ones. " +
+        `Times are in US Central, and spending is negative. ${SIGN_IN_NOTE}`,
+      inputSchema: {
+        start: z.string().optional().describe("First day, such as 2030-01-15"),
+        end: z.string().optional().describe("Last day, included. Today unless given"),
+        account: z.string().trim().min(1).optional().describe("Only accounts whose name contains this, such as 'flex'"),
+        fresh,
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ start, end = today(), account, fresh }) =>
+      replyWithRecent(
+        async () => {
+          if (!isDate(end) || (start !== undefined && !isDate(start))) throw new UntError("Dates must look like 2030-01-15.");
+          const period = { start: start ?? monthsBefore(end, HISTORY_MONTHS), end };
+          if (period.start > end) throw new UntError("start must not be after end.");
+          const answer = await recent.read(`history ${period.start} ${end}`, mealPlanHistory(period), { fresh });
+          return { ...answer, value: { ...period, ...answer.value } };
+        },
+        ({ accounts, ...rest }) => {
+          const wanted = accounts.filter(({ name }) => !account || (name ?? "").toLowerCase().includes(account.toLowerCase()));
+          return { ...rest, accounts: wanted, ...(!wanted.length && { account_names: accounts.map(({ name }) => name) }) };
+        }
       )
   );
 

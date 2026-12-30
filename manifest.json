@@ -30,7 +30,11 @@
   "tools": [
     {
       "name": "get_meal_plan",
-      "description": "Meal plan balances and recent transactions"
+      "description": "Meal plan balances and the last few transactions"
+    },
+    {
+      "name": "get_meal_plan_history",
+      "description": "Every meal plan transaction in a period"
     },
     {
       "name": "get_class_schedule",
