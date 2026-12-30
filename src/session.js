@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { launchBrowser, NO_RESPONSE, showWindow } from "./browser.js";
+import { openHttp } from "./direct.js";
 import { SignInLoop, SignInRequired, UntError, withoutPrivateData } from "./errors.js";
 import { openPage, whyUnreachable } from "./open.js";
 import { isAskedAgain, submitLogin } from "./saved-login.js";
@@ -66,11 +67,7 @@ export class Session {
   constructor(options = {}) {
     this.#options = {
       launch: launchBrowser,
-      // Loaded when it is first needed, so that the server starts sooner.
-      connect: async (storageState) => {
-        const { request } = await import("playwright-core");
-        return request.newContext({ storageState, userAgent: "unt-student-mcp" });
-      },
+      connect: openHttp,
       prepare: async () => {},
       // A SavedSignIn, if the student wants to stay signed in to Canvas after quitting.
       saved: null,
