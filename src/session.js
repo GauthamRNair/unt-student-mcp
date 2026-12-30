@@ -347,6 +347,7 @@ export class Session {
       if (state === "accepted") {
         this.#cookies = cookies;
         signIn.accepted = true;
+        if (this.#isSaved(source)) this.#options.saved.save(cookies.cookies, { now: true });
       }
     } catch {
       // The browser finds out what is wrong, and can explain it. This error could quote the cookies.

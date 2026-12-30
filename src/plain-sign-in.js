@@ -19,8 +19,9 @@ const fieldsOf = (form) =>
 
 /**
  * Follows a site's sign-in without a browser, as far as it consists of plain pages and forms.
- * `next` looks at each page and says what to do: { form, extra } to send a form, { open } to open
- * an address, after `wait` milliseconds if it says so, or { result }. With anything else the walk
+ * `next` looks at each page and says what to do: { form, extra } to send a form, { send, fields }
+ * for one that a script would put together, { open } to open an address, after `wait` milliseconds
+ * if it says so, or { result }. With anything else the walk
  * ends, and resolves to null. It throws if the site can't be reached. Only `origins` are ever
  * contacted, so nothing that is filled in can end up elsewhere. `instead` can replace where a
  * redirect leads, and `leaves` is told about one to any other site.
@@ -56,9 +57,9 @@ export async function walk(http, address, { origins, next, instead = () => null,
     if (!step) return null;
     if ("result" in step) return step.result;
     if (step.wait) await sleep(step.wait);
-    page = step.open
-      ? await request(new URL(step.open, page.url))
-      : await request(targetOf(page, step.form), { ...fieldsOf(step.form), ...step.extra });
+    if (step.open) page = await request(new URL(step.open, page.url));
+    else if (step.send) page = await request(new URL(step.send), step.fields);
+    else page = await request(targetOf(page, step.form), { ...fieldsOf(step.form), ...step.extra });
   }
   return null;
 }

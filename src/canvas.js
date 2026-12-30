@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { signInDirectly } from "./canvas-sign-in.js";
 import { SignInRequired, UntError } from "./errors.js";
 import { openPage } from "./open.js";
 
@@ -192,6 +193,7 @@ export const canvas = (query, key) => ({
   site: "canvas",
   query,
   login: { microsoft: true },
+  signInDirectly,
   url: `${HOME}${API}users/self`,
   readDirectly: async (http, { plans }) => {
     const send = limited(http, fetchDirectly(http));
