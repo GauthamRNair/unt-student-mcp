@@ -31,8 +31,15 @@ export async function termWork(api, courses) {
   );
 }
 
-function isDone({ submission }) {
-  return Boolean(submission?.excused || submission?.submitted_at || submission?.workflow_state === "graded");
+const isGraded = ({ submission }) => submission?.workflow_state === "graded";
+
+// Canvas can mark work as missing and still grade it. An automatic 0 leaves something to do. Full points, which
+// teachers give for work done in class, don't.
+function isDone(assignment) {
+  const { submission, points_possible } = assignment;
+  if (submission?.excused || submission?.submitted_at) return true;
+  if (!isGraded(assignment)) return false;
+  return !submission.missing || (submission.score > 0 && submission.score >= (points_possible ?? 0));
 }
 
 /**
@@ -64,6 +71,7 @@ export function whatsDue(work, corrections, { days, now = Date.now() }) {
         due_at: toCentral(date),
         ...(change && { canvas_due_at: toCentral(assignment.due_at) }),
         points_possible: assignment.points_possible ?? null,
+        ...(isGraded(assignment) && { score: assignment.submission.score ?? null }),
         source: change ? "canvas, date changed by student" : "canvas",
         url: assignment.html_url ?? null,
       };
