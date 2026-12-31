@@ -22,10 +22,10 @@ export async function replyWithRecent(read, present = (value) => value) {
   return result;
 }
 
-/** Turns the result of `work` into an MCP tool result. */
+/** Turns the result of `work` into an MCP tool result. It has no indentation, which would only make the answer longer. */
 export async function reply(work) {
   try {
-    return { content: [{ type: "text", text: JSON.stringify(await work(), null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(await work()) }] };
   } catch (error) {
     const text = error instanceof UntError ? error.message : `Unexpected error: ${withoutPrivateData(error.message)}`;
     return { isError: true, content: [{ type: "text", text }] };
