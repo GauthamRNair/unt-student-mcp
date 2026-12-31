@@ -10,9 +10,10 @@ async function call(t, name, args, responses) {
   const requested = [];
   const get = async (path) => {
     requested.push(path);
-    return responses.find(([prefix]) => path.startsWith(prefix))[1];
+    const answer = responses.find(([prefix]) => path.startsWith(prefix))[1];
+    return typeof answer === "function" ? answer(path) : answer;
   };
-  const api = { get, getList: get, getAll: async (path) => ({ data: await get(path), truncated: false }) };
+  const api = { get, getList: get, getPage: get, getAll: async (path) => ({ data: await get(path), truncated: false }) };
   // Runs the tool's query directly, standing in for a signed-in Canvas page.
   const session = { read: async (source) => ({ result: await source.query(api) }) };
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
@@ -55,22 +56,58 @@ test("assignments carry their category and submission", async (t) => {
   assert.deepEqual([practice.category, practice.score, practice.missing, practice.counts_toward_grade], [null, null, false, false]);
 });
 
-test("assignments come with their categories in one request, without descriptions", async (t) => {
-  const { result, requested } = await call(t, "get_assignments", { course_id: 10 }, [
-    ["/api/v1/courses/10/assignment_groups?", [
-      { id: 7, name: "Writing", group_weight: 40, assignments: [
-        { id: 1, name: "Undated", assignment_group_id: 7, due_at: null },
-        { id: 2, name: "Second", assignment_group_id: 7, due_at: "2030-02-09T05:59:00Z", submission: { score: 9, workflow_state: "graded" } },
-      ] },
-      { id: 8, name: "Labs", group_weight: 60, assignments: [{ id: 3, name: "First", assignment_group_id: 8, due_at: "2030-02-02T05:59:00Z" }] },
-      { id: 9, name: "Empty", group_weight: 0, assignments: [] },
-    ]],
-  ]);
-  assert.deepEqual(result.map((item) => [item.name, item.category, item.score]), [["First", "Labs", null], ["Second", "Writing", 9], ["Undated", "Writing", null]]);
-  assert.equal(requested.length, 1);
-  const query = new URL(requested[0], "https://example.test").searchParams;
-  assert.deepEqual(query.getAll("include[]"), ["assignments", "submission"]);
-  assert.ok(query.getAll("exclude_response_fields[]").includes("description"));
+// Grading categories as Canvas pages them.
+const paged = (groups) => (path) => {
+  const { searchParams } = new URL(path, "https://example.test");
+  const size = Number(searchParams.get("per_page"));
+  const from = (Number(searchParams.get("page") ?? 1) - 1) * size;
+  const page = groups.slice(from, from + size);
+  return searchParams.has("include[]") ? page : page.map(({ assignments, ...group }) => group);
+};
+const course = [
+  { id: 7, name: "Writing", group_weight: 40, assignments: [
+    { id: 1, name: "Undated", assignment_group_id: 7, due_at: null },
+    { id: 2, name: "Second", assignment_group_id: 7, due_at: "2030-02-09T05:59:00Z", submission: { score: 9, workflow_state: "graded" } },
+  ] },
+  { id: 8, name: "Labs", group_weight: 60, assignments: [{ id: 3, name: "First", assignment_group_id: 8, due_at: "2030-02-02T05:59:00Z" }] },
+  { id: 9, name: "Empty", group_weight: 0, assignments: [] },
+];
+const listed = [["First", "Labs", null], ["Second", "Writing", 9], ["Undated", "Writing", null]];
+const shown = (result) => result.map((item) => [item.name, item.category, item.score]);
+
+test("assignments come with their categories, one part for each, without descriptions", async (t) => {
+  const { result, requested } = await call(t, "get_assignments", { course_id: 10 }, [["/api/v1/courses/10/assignment_groups?", paged(course)]]);
+  assert.deepEqual(shown(result), listed);
+  assert.equal(requested.length, 4);
+  for (const path of requested.slice(1)) {
+    const query = new URL(path, "https://example.test").searchParams;
+    assert.deepEqual(query.getAll("include[]"), ["assignments", "submission"]);
+    assert.ok(query.getAll("exclude_response_fields[]").includes("description"));
+  }
+});
+
+test("many categories are read in at most ten parts, with nothing left out", async (t) => {
+  const groups = Array.from({ length: 23 }, (_, n) => ({ id: n + 1, name: `Group ${n + 1}`, assignments: [{ id: 100 + n, name: `Work ${n + 1}`, assignment_group_id: n + 1, submission: {} }] }));
+  const { result, requested } = await call(t, "get_assignments", { course_id: 10 }, [["/api/v1/courses/10/assignment_groups?", paged(groups)]]);
+  assert.deepEqual(result.map((item) => [item.name, item.category]), groups.map((group, n) => [`Work ${n + 1}`, group.name]));
+  assert.equal(requested.length, 1 + 8);
+});
+
+test("parts that don't fit together are read again as a whole", async (t) => {
+  const moved = [course[0], { ...course[1], assignments: [...course[1].assignments, course[0].assignments[0]] }, course[2]];
+  const changes = {
+    "a category was added": paged([{ id: 6, name: "New", assignments: [] }, ...course]),
+    "a category was removed": paged(course.slice(1)),
+    "the order changed": paged([course[1], course[0], course[2]]),
+    "an assignment moved": paged(moved),
+  };
+  for (const [what, during] of Object.entries(changes)) {
+    const before = paged(course);
+    const answer = (path) => (path.includes("&page=") ? during(path) : before(path));
+    const { result, requested } = await call(t, "get_assignments", { course_id: 10 }, [["/api/v1/courses/10/assignment_groups?", answer]]);
+    assert.deepEqual(shown(result), listed, what);
+    assert.match(requested.at(-1), /per_page=100$/, what);
+  }
 });
 
 test("a course without grading categories still lists its assignments", async (t) => {

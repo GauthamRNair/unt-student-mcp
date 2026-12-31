@@ -114,7 +114,7 @@ It is only filled in on `login.microsoftonline.com`. `unt-student-mcp --forget-l
 
 | Tool | What it returns |
 | --- | --- |
-| `get_whats_due` | Unfinished work due soon in every course this term, with your corrections |
+| `get_whats_due` | Unfinished work in every course this term: due soon, past due or without a date, with your corrections |
 | `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
 | `list_courses` | Courses with current and final scores, for one term or all of them |
 | `get_assignments` | Assignments in one course: due dates, scores, status and grading category |

@@ -215,7 +215,7 @@ const assertion = page(`
  *   statement  function that returns a meal plan statement page for { start, end }
  *   preparing  how many times the meal plan site says that it isn't ready after a sign-in, or -1 if it failed
  *   statementMenu  page that lists the meal plan accounts
- *   canvas     Canvas API responses by path, or functions that return them
+ *   canvas     Canvas API responses by path, or functions that return them for a URL, whatever its page
  */
 export function fakeUnt(site = {}) {
   const visited = [];
@@ -372,8 +372,9 @@ export function fakeUnt(site = {}) {
       if (!signedIn("canvas")) return json({ status: "unauthenticated" }, { status: 401 });
       const pageNumber = url.searchParams.get("page");
       const path = url.pathname + (pageNumber ? `?page=${pageNumber}` : "");
-      const response = site.canvas?.[path] ?? api[path] ?? json({ errors: [] }, { status: 404 });
-      return typeof response === "function" ? response() : response;
+      const any = site.canvas?.[url.pathname];
+      const response = site.canvas?.[path] ?? (typeof any === "function" ? any : null) ?? api[path] ?? json({ errors: [] }, { status: 404 });
+      return typeof response === "function" ? response(url) : response;
     }
     return null;
   };
