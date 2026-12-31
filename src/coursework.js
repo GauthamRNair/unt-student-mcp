@@ -36,18 +36,20 @@ function isDone({ submission }) {
 }
 
 /**
- * Work due from now until `days` from now, after the student's corrections.
+ * Work due from now until `days` from now, after the student's corrections. Unfinished work that is
+ * past due or has no date is listed whatever `days` is, so that nothing is left out without a word.
  * `corrections` has an entry for each course id: { note, ignored: [id], moved: { id: date }, added: [item] }.
  */
 export function whatsDue(work, corrections, { days, now = Date.now() }) {
   const until = now + days * DAY_MS;
   const due = [];
   const missing = [];
+  const pastDue = [];
+  const undated = [];
   const ignored = [];
   const courses = work.map(({ id, code, name, assignments }) => {
     const { note = null, ignored: skip = [], moved = {}, added = [] } = corrections[id] ?? {};
     const inRange = (date) => Date.parse(date) >= now && Date.parse(date) <= until;
-    let undated = 0;
     for (const assignment of assignments ?? []) {
       const item = { course_id: id, course: code, assignment_id: assignment.id, name: assignment.name };
       if (skip.includes(assignment.id)) {
@@ -65,18 +67,31 @@ export function whatsDue(work, corrections, { days, now = Date.now() }) {
         source: change ? "canvas, date changed by student" : "canvas",
         url: assignment.html_url ?? null,
       };
-      if (!date) undated += 1;
-      else if (inRange(date)) due.push(full);
-      else if (assignment.submission?.missing && Date.parse(date) < now) missing.push(full);
+      if (inRange(date)) due.push(full);
+      else if (date && Date.parse(date) > until) continue;
+      else if (assignment.submission?.missing) missing.push(full);
+      // How it is handed in tells a paper test, which Canvas can't see, from a forgotten upload.
+      else (date ? pastDue : undated).push({ ...full, submission_types: assignment.submission_types ?? null });
     }
     for (const { id: addedId, name: title, due_at } of added) {
       if (!inRange(due_at)) continue;
       due.push({ course_id: id, course: code, added_id: addedId, name: title, due_at: toCentral(due_at), source: "added by student" });
     }
-    return { id, code, name, note, undated, ...(assignments === null && { problem: "Canvas doesn't let this account see the assignments." }) };
+    return { id, code, name, note, ...(assignments === null && { problem: "Canvas doesn't let this account see the assignments." }) };
   });
-  const byDate = (a, b) => Date.parse(a.due_at) - Date.parse(b.due_at);
-  return { until: toCentral(new Date(until).toISOString()), due: due.sort(byDate), missing: missing.sort(byDate), ignored, courses, ...breakNote(work) };
+  // A teacher can mark work without a date as missing, and that goes last.
+  const time = ({ due_at }) => Date.parse(due_at ?? "") || Number.MAX_SAFE_INTEGER;
+  const byDate = (a, b) => time(a) - time(b);
+  return {
+    until: toCentral(new Date(until).toISOString()),
+    due: due.sort(byDate),
+    missing: missing.sort(byDate),
+    past_due: pastDue.sort(byDate),
+    no_due_date: undated,
+    ignored,
+    courses,
+    ...breakNote(work),
+  };
 }
 
 const without = (list = [], id) => list.filter((item) => (item.id ?? item) !== id);
