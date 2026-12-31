@@ -52,6 +52,10 @@
       "description": "Assignments in one course with scores and status"
     },
     {
+      "name": "get_feedback",
+      "description": "Teacher comments and rubric marks in one course"
+    },
+    {
       "name": "get_assignment_groups",
       "description": "Grading categories and weights"
     },

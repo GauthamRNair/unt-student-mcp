@@ -126,6 +126,7 @@ It is only filled in on `login.microsoftonline.com`. `unt-student-mcp --forget-l
 | `get_changes` | New grades, assignments, moved due dates and announcements since you last asked |
 | `list_courses` | Courses with current and final scores, for one term or all of them |
 | `get_assignments` | Assignments in one course: due dates, scores, status and grading category |
+| `get_feedback` | Teacher comments and rubric marks on your work in one course, or on one assignment |
 | `get_assignment_groups` | Grading categories, weights and drop rules for one course |
 | `get_todo` | Your Canvas to-do list |
 | `get_announcements` | Recent announcements in the courses you name |
