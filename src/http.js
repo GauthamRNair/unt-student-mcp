@@ -94,35 +94,46 @@ export class HttpClient {
     const signal = AbortSignal.any([AbortSignal.timeout(timeout), this.#stopped.signal]);
     const send = (agent) => this.#send(url, { method, headers, body, signal, agent });
     // A connection that the site has just closed can't be told apart from an open one. Only a read
-    // is sent again, so anything else gets a new connection.
-    if (method !== "GET") return send(false);
+    // is sent again, so anything else gets a new connection. What follows has to use that one too:
+    // the meal plan site has several servers, each connection stays with one of them, and a sign-in
+    // is known only to the server that got it.
+    if (method !== "GET") return send(this.#agentFor(url, { renew: true }));
     try {
       return await send(this.#agentFor(url));
     } catch (error) {
       if (!error.reused || !LOST.has(error.code)) throw error;
-      return send(false);
+      return send(this.#agentFor(url, { renew: true }));
     }
   }
 
   // Connections don't survive a change of network, such as a VPN or sleep, and the site can't say so.
-  #agentFor({ protocol }) {
+  #agentFor({ protocol, origin }, { renew = false } = {}) {
     const now = Date.now();
     // Looking takes about 15 ms, so requests sent together look once.
     const isBurst = this.#network && now >= this.#usedAt && now - this.#usedAt < 1_000;
     const network = isBurst ? this.#network : addresses();
     if (network !== this.#network || now - this.#usedAt > KEEP_MS || now < this.#usedAt) {
-      // Requests that are still under way finish with the old ones.
-      this.#agents = this.#agents.filter((agent) => Object.keys(agent.sockets).length);
+      this.#retire(() => true);
       this.#network = network;
     }
     this.#usedAt = now;
-    const known = this.#agents.find((agent) => agent.protocol === protocol && agent.network === network);
+    if (renew) this.#retire((agent) => agent.origin === origin);
+    const known = this.#agents.find((agent) => agent.origin === origin && !agent.retired);
     if (known) return known;
     const { Agent } = protocol === "https:" ? https : http;
     const agent = new Agent({ keepAlive: true, timeout: KEEP_MS, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: FAMILY_MS });
-    agent.network = network;
+    agent.origin = origin;
     this.#agents.push(agent);
     return agent;
+  }
+
+  // Requests that are still under way finish on their connections. The rest are closed.
+  #retire(which) {
+    for (const agent of this.#agents.filter(which)) {
+      agent.retired = true;
+      for (const socket of Object.values(agent.freeSockets).flat()) socket.destroy();
+    }
+    this.#agents = this.#agents.filter((agent) => !agent.retired || Object.keys(agent.sockets).length);
   }
 
   #send(url, { method, headers, body, signal, agent }) {

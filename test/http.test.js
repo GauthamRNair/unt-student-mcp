@@ -44,6 +44,20 @@ test("a read is sent again if the site closed the connection, but a login never 
   assert.equal(seen.length, 4);
 });
 
+test("what follows a form stays on its connection, because a sign-in may be known to only one of a site's servers", async (t) => {
+  let signedInOn;
+  const { client, seen, home } = await start(t, (request, response) => {
+    const { remotePort } = request.socket;
+    if (request.method === "POST") signedInOn = remotePort;
+    response.end(remotePort === signedInOn ? "signed in" : "log in");
+  });
+  const read = async () => (await client.get(`${home}/`)).text();
+  assert.equal(await read(), "log in");
+  await client.post(`${home}/`, { form: { password: "x" } });
+  assert.deepEqual([await read(), await read()], ["signed in", "signed in"]);
+  assert.notEqual(seen[0].port, seen[1].port);
+});
+
 test("a new connection that fails isn't tried again", async (t) => {
   const { client, seen, home } = await start(t, (request) => request.socket.destroy());
   await assert.rejects(client.get(`${home}/`));
