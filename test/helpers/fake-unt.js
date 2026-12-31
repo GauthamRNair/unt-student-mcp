@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { request } from "playwright-core";
+import { openHttp } from "../../src/direct.js";
 
 // Stand-ins for the UNT sites. Structure matches the real pages; all data is made up.
 const document = (body) => `<!doctype html><body>${body}</body>`;
@@ -403,7 +403,7 @@ export function fakeUnt(site = {}) {
     server.unref();
     const home = `http://127.0.0.1:${server.address().port}`;
     const cookies = storageState.cookies.map((cookie) => ({ ...cookie, domain: "127.0.0.1", secure: false }));
-    const http = await request.newContext({ storageState: { cookies, origins: [] } });
+    const http = await openHttp({ cookies, origins: [] });
     const gained = new Map();
     const send = (method) => async (address, options) => {
       const url = new URL(address);
