@@ -5,10 +5,11 @@ import { test } from "node:test";
 import { openHttp } from "../src/direct.js";
 
 test("a new connection doesn't wait for an IPv6 address that leads nowhere", async (t) => {
-  const { lookup } = dns.promises;
-  t.after(() => (dns.promises.lookup = lookup));
+  const { lookup } = dns;
+  t.after(() => (dns.lookup = lookup));
   // 2001:db8:: is reserved for examples, so nothing ever answers there.
-  dns.promises.lookup = async (host, { family }) => [family === 6 ? { address: "2001:db8::1", family } : { address: "127.0.0.1", family }];
+  const found = [{ address: "2001:db8::1", family: 6 }, { address: "127.0.0.1", family: 4 }];
+  dns.lookup = (host, options, done) => host !== "both.example" ? lookup(host, options, done) : done(null, dns.getDefaultResultOrder() === "ipv4first" ? [...found].reverse() : found);
   const server = createServer((request, response) => response.end("ok"));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const http = await openHttp();
