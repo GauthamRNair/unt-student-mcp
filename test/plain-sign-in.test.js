@@ -39,6 +39,17 @@ for (const [name, source, host] of [["balance", mealPlan, "sso.unt.edu"], ["hist
   });
 }
 
+test("the first read uses the connections of the sign-in, and signing in to the next site still works", async (t) => {
+  const { connect } = (await withLogin(t)).unt;
+  let opened = 0;
+  const { session, browsers } = await withLogin(t, { connect: (state) => ((opened += 1), connect(state)) });
+  await session.read(mealPlan);
+  assert.equal(opened, 1);
+  await session.read(classSchedule);
+  await session.read(mealPlan);
+  assert.deepEqual([opened, browsers()], [2, 0]);
+});
+
 test("the way to the login page doesn't wait until the saved login has been read", async (t) => {
   let give;
   const { session, unt, browsers } = await withLogin(t, { loading: () => new Promise((resolve) => (give = resolve)) });

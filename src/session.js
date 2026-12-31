@@ -359,9 +359,10 @@ export class Session {
     } catch {
       // The browser finds out what is wrong, and can explain it. This error could quote the cookies.
       failed = true;
-    } finally {
-      await http?.dispose().catch(() => {});
     }
+    // The first read uses the connections of the sign-in, because new ones take most of a second.
+    const kept = address && !signIn.cancelled ? http : null;
+    if (!kept) await http?.dispose().catch(() => {});
     if (signIn.cancelled) throw new UntError("The sign-in was stopped.");
     if (missing) throw this.#needsStudent(source);
     if (state === "asked again") throw loopOf(source);
@@ -369,6 +370,7 @@ export class Session {
       throw this.#needsStudent(source, state === "sent" ? " The saved login was sent, but the site didn't answer as expected." : "");
     }
     this.#forgetHttp();
+    if (kept) this.#http = { ready: Promise.resolve(kept), reads: 0 };
     // These addresses gave the same as the browser on the real sites, so they aren't compared again.
     if (address) this.#signedIn.set(source.name, { address, reader: source.createReader, agreed: true });
     return { address, failed };

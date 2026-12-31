@@ -403,17 +403,16 @@ export function fakeUnt(site = {}) {
     if (!server.listening) await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     server.unref();
     const home = `http://127.0.0.1:${server.address().port}`;
-    const cookies = storageState.cookies.map((cookie) => ({ ...cookie, domain: "127.0.0.1", secure: false }));
-    const http = await openHttp({ cookies, origins: [] });
+    const http = await openHttp({ cookies: [], origins: [] });
     const gained = new Map();
     const send = (method) => async (address, options) => {
       const url = new URL(address);
-      const cookie = [...gained.values()].map(({ name, value }) => `${name}=${value}`).join("; ");
+      const cookie = [...storageState.cookies, ...gained.values()].map(({ name, value }) => `${name}=${value}`).join("; ");
       const response = await http[method](home + url.pathname + url.search, {
         ...options,
         headers: { ...options.headers, "x-site": url.host, ...(cookie && { cookie }) },
       });
-      // These are for HTTPS only, so the client leaves them out here.
+      // The cookies are for HTTPS only, so the client leaves them out here.
       const [name, value] = response.headers()["set-cookie"]?.split(";")[0].split("=") ?? [];
       if (name) gained.set(name, { name, value, domain: url.host, path: "/", expires: -1, httpOnly: false, secure: true, sameSite: "Lax" });
       return response;
