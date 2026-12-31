@@ -12,11 +12,19 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { fakeUnt, json, signInByHand, statement } from "../test/helpers/fake-unt.js";
 
 // How long each answer takes. "even" makes extra requests easy to see, and stays the same so results can be compared.
+// Canvas needs time for each assignment that it lists: 1,725 ms for all of them on 2026-12-30, without descriptions, on top of
+// what every answer takes, and 2,585 ms with them.
+const listing = (path) => {
+  const { pathname, searchParams } = new URL(path, "https://unt.instructure.com");
+  if (pathname.endsWith("/assignments")) return 2585;
+  if (!pathname.endsWith("/assignment_groups") || !searchParams.has("include[]")) return 0;
+  return 1725 * Math.min(1, Number(searchParams.get("per_page")) / GROUPS);
+};
 // "distant" is what the real sites took on 2026-12-30, signed in, over a distant connection. "us" is an estimate: the same
 // times, less the difference one trip makes between that connection and one in the US (271, 242 and 227 ms, measured
 // signed out). Nobody has measured the signed-in sites from the US.
 const slowness = ({ canvas, front, statement, csv, myUnt }) => (host, path) => {
-  if (host === "unt.instructure.com") return canvas;
+  if (host === "unt.instructure.com") return canvas + listing(path);
   if (host === "my.unt.edu") return myUnt;
   if (host !== "mealplans.unt.edu") return 100;
   if (path.includes("format=csv")) return csv;
@@ -34,21 +42,33 @@ export const NETWORKS = {
   },
 };
 const REPEATS = 2;
+const GROUPS = 4;
 
 const many = (count, make) => Array.from({ length: count }, (_, i) => make(i + 1));
 const assignments = many(100, (id) => ({
   id,
   name: `Example ${id}`,
-  assignment_group_id: (id % 4) + 1,
+  assignment_group_id: (id % GROUPS) + 1,
   due_at: "2030-02-01T05:59:00Z",
   points_possible: 10,
   submission: { score: 9, workflow_state: "graded" },
 }));
 const canvasData = {
   "/api/v1/courses/10/assignments": json(assignments),
-  "/api/v1/courses/10/assignment_groups": json(
-    many(4, (id) => ({ id, name: `Group ${id}`, group_weight: 25, rules: {}, assignments: assignments.filter((a) => a.assignment_group_id === id) }))
-  ),
+  "/api/v1/courses/10/assignment_groups": ({ searchParams }) => {
+    const size = Number(searchParams.get("per_page"));
+    const from = (Number(searchParams.get("page") ?? 1) - 1) * size;
+    const withWork = searchParams.has("include[]");
+    return json(
+      many(GROUPS, (id) => ({
+        id,
+        name: `Group ${id}`,
+        group_weight: 25,
+        rules: {},
+        ...(withWork && { assignments: assignments.filter((a) => a.assignment_group_id === id) }),
+      })).slice(from, from + size)
+    );
+  },
   "/api/v1/users/self/todo": json(many(10, (id) => ({ type: "submitting", assignment: { name: `Example ${id}` } }))),
   "/api/v1/announcements": json(many(10, (id) => ({ context_code: "course_10", title: `Example ${id}`, message: "Hello" }))),
 };
