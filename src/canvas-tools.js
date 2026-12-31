@@ -2,6 +2,7 @@ import { z } from "zod";
 import { courseWork } from "./assignments.js";
 import { canvas, inTerm, lastTerm, listCourses } from "./canvas.js";
 import { toCentral } from "./dates.js";
+import { assignmentFeedback, courseFeedback } from "./feedback.js";
 import { fresh, replyWithRecent } from "./reply.js";
 
 const courseId = z.number().int().positive().describe("Canvas course id, from list_courses");
@@ -96,6 +97,15 @@ export function registerCanvasTools(server, recent, signInNote) {
         };
       });
     }
+  );
+
+  tool(
+    "get_feedback",
+    "Get teacher feedback",
+    "Comments and rubric marks on the user's work in one Canvas course, by due date. Give assignment_id for one assignment, which is faster. " +
+      "Without it, only assignments that have feedback are listed. Notes a teacher wrote on the file itself aren't included. Times are in US Central.",
+    { course_id: courseId, assignment_id: z.number().int().positive().optional().describe("From get_assignments, for only that one") },
+    (api, { course_id, assignment_id }) => (assignment_id ? assignmentFeedback(api, course_id, assignment_id) : courseFeedback(api, course_id))
   );
 
   tool(
