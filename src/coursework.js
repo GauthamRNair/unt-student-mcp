@@ -31,8 +31,12 @@ export async function termWork(api, courses) {
   );
 }
 
-function isDone({ submission }) {
-  return Boolean(submission?.excused || submission?.submitted_at || submission?.workflow_state === "graded");
+const isGraded = ({ submission }) => submission?.workflow_state === "graded";
+
+// Work that was never handed in can have a grade too, such as an automatic 0. Canvas still marks it as missing.
+function isDone(assignment) {
+  const { submission } = assignment;
+  return Boolean(submission?.excused || submission?.submitted_at || (isGraded(assignment) && !submission.missing));
 }
 
 /**
@@ -64,6 +68,7 @@ export function whatsDue(work, corrections, { days, now = Date.now() }) {
         due_at: toCentral(date),
         ...(change && { canvas_due_at: toCentral(assignment.due_at) }),
         points_possible: assignment.points_possible ?? null,
+        ...(isGraded(assignment) && { score: assignment.submission.score ?? null }),
         source: change ? "canvas, date changed by student" : "canvas",
         url: assignment.html_url ?? null,
       };

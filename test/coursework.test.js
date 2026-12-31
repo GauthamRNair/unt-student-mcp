@@ -98,6 +98,22 @@ test("every unfinished assignment is listed once, or is due after the days asked
   assert.deepEqual([due, missing, past_due, no_due_date].map(names), [["1 0", "1 1"], ["-100 1", "-1 1", "null 1"], ["-100 0", "-1 0"], ["null 0"]]);
 });
 
+test("missing work that already has a grade is listed with its score", () => {
+  const graded = (id, submission, days = -3) => ({ id, name: `Work ${id}`, due_at: inDays(days), submission: { workflow_state: "graded", ...submission } });
+  const assignments = [
+    graded(1, { missing: true, score: 0 }),
+    graded(2, { missing: false, score: 0 }),
+    graded(3, { missing: true, score: 0, excused: true }),
+    graded(4, { missing: true, score: 5, submitted_at: inDays(-2) }),
+    graded(5, { missing: true, score: 0 }, 3),
+    { id: 6, name: "Work 6", due_at: inDays(-2), submission: { workflow_state: "unsubmitted", missing: true } },
+  ];
+  const { due, missing, past_due } = whatsDue([{ id: 1, assignments }], {}, { days: 14 });
+  const scores = (items) => items.map(({ assignment_id, score }) => [assignment_id, score]);
+  assert.deepEqual([due, missing, past_due].map(scores), [[[5, 0]], [[1, 0], [6, undefined]], []]);
+  assert.deepEqual(names(whatsDue([{ id: 1, assignments }], { 1: { ignored: [1] } }, { days: 14 }).missing), ["Work 6"]);
+});
+
 test("corrections can be undone one at a time", async (t) => {
   const { due, correct } = await connect(t);
   await correct({ action: "ignore", assignment_id: 1 });
