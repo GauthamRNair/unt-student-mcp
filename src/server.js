@@ -18,7 +18,7 @@ export const { version } = JSON.parse(readFileSync(new URL("../package.json", im
 const HISTORY_MONTHS = 6;
 const SIGN_IN_NOTE = "Never opens a window. If a sign-in is needed, the answer says what to do.";
 
-export function createServer(session, { canvas = true, stores, updates } = {}) {
+export function createServer(session, { canvas = true, stores, updates, openUpdate } = {}) {
   const server = new McpServer({ name: "unt-student-mcp", version });
   if (updates) {
     const register = server.registerTool.bind(server);
@@ -145,6 +145,20 @@ export function createServer(session, { canvas = true, stores, updates } = {}) {
         return "Signed out.";
       })
   );
+
+  if (openUpdate) {
+    server.registerTool(
+      "update",
+      {
+        title: "Update",
+        description:
+          "Downloads the latest version of UNT Student and opens Claude's install window, where the user selects Install. " +
+          "Call this only when the user asked for the update or agreed to it.",
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      () => reply(openUpdate)
+    );
+  }
 
   return server;
 }

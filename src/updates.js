@@ -1,5 +1,6 @@
 const REPOSITORY = "https://github.com/GauthamRNair/unt-student-mcp";
 const LATEST = `${REPOSITORY}/releases/latest`;
+export const DOWNLOAD = `${LATEST}/download/unt-student-mcp.mcpb`;
 const CHECK_EVERY_MS = 24 * 60 * 60_000;
 const REQUEST_MS = 10_000;
 // The first request of a process can hold everything else up for half a second.
@@ -37,14 +38,16 @@ export class Updates {
   #busy = 0;
   #timer;
 
-  constructor(current, { extension = false, latest = latestRelease, now = Date.now, quiet = QUIET_MS } = {}) {
+  constructor(current, { extension = false, tool = false, latest = latestRelease, now = Date.now, quiet = QUIET_MS } = {}) {
     this.#current = current;
     this.#latest = latest;
     this.#now = now;
     this.#quiet = quiet;
-    this.#how = extension
-      ? `download ${LATEST}/download/unt-student-mcp.mcpb and double-click it`
-      : `run \`npm install --global git+${REPOSITORY}.git\` and restart the app`;
+    this.#how = tool
+      ? "Ask if they want it now, and if they agree, call the update tool."
+      : extension
+        ? `To update, they can download ${DOWNLOAD} and double-click it.`
+        : `To update, they can run \`npm install --global git+${REPOSITORY}.git\` and restart the app.`;
   }
 
   /** Wraps a tool, so that its next successful answer brings the notice. */
@@ -71,7 +74,7 @@ export class Updates {
   #notice(version) {
     return (
       `UNT Student MCP ${version} is out, and this is ${this.#current}. After answering, tell the user in one sentence. ` +
-      `To update, they can ${this.#how}. What's new: ${REPOSITORY}/releases`
+      `${this.#how} What's new: ${REPOSITORY}/releases`
     );
   }
 
