@@ -28,9 +28,11 @@ export function registerCourseworkTools(
     {
       title: "Get what's due",
       description:
-        "Unfinished work due soon in every Canvas course this term, soonest first, plus work Canvas marks as missing. " +
+        "Unfinished work due soon in every Canvas course this term, soonest first, plus work Canvas marks as `missing`. " +
+        "`past_due` is older work with no submission or grade that Canvas doesn't mark as missing, and `no_due_date` is unfinished work without a date, often tests. " +
+        "Mention both, but don't call them missed: Canvas can't see work done on paper, and `submission_types` says how each is handed in. " +
         "Applies the corrections saved with correct_whats_due, and each item says where it came from. " +
-        "Follow any course note when answering. Canvas can be wrong or incomplete: `undated` counts unfinished work without a due date. " +
+        "Follow any course note when answering. Canvas can be wrong or incomplete. " +
         `Times are in US Central. ${signInNote}`,
       inputSchema: {
         days: z.number().int().min(1).max(120).default(14).describe("How many days to look ahead"),

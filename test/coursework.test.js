@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { termWork } from "../src/coursework.js";
+import { termWork, whatsDue } from "../src/coursework.js";
 import { centralToUtc } from "../src/dates.js";
 import { createServer } from "../src/server.js";
 import { Store } from "../src/store.js";
@@ -25,8 +25,8 @@ const work = () => [
       { id: 4, name: "Excused", due_at: inDays(2), submission: { workflow_state: "unsubmitted", excused: true } },
       { id: 5, name: "Far off", due_at: inDays(40), submission: {} },
       { id: 6, name: "Missed", due_at: inDays(-3), submission: { workflow_state: "unsubmitted", missing: true } },
-      { id: 7, name: "On paper, past", due_at: inDays(-3), submission: { workflow_state: "unsubmitted" } },
-      { id: 8, name: "No date", due_at: null, submission: {} },
+      { id: 7, name: "On paper, past", due_at: inDays(-3), submission_types: ["on_paper"], submission: { workflow_state: "unsubmitted" } },
+      { id: 8, name: "No date", due_at: null, points_possible: 100, submission_types: ["none"], submission: {} },
     ],
   },
   { id: 11, code: "EXAM 2000", name: "Hidden", assignments: null },
@@ -48,12 +48,15 @@ async function connect(t, { folder = mkdtempSync(join(tmpdir(), "unt-store-")) }
 }
 const names = (items) => items.map((item) => item.name);
 
-test("what's due: unfinished work in date order, with missing and undated work kept apart", async (t) => {
+test("what's due: unfinished work in date order, with missing, past due and undated work kept apart", async (t) => {
   const { due, folder } = await connect(t);
   const result = await due();
   assert.deepEqual(names(result.due), ["Sooner", "Later"]);
   assert.deepEqual(names(result.missing), ["Missed"]);
-  assert.equal(result.courses[0].undated, 1);
+  assert.deepEqual(names(result.past_due), ["On paper, past"]);
+  assert.deepEqual(result.past_due[0].submission_types, ["on_paper"]);
+  assert.deepEqual(names(result.no_due_date), ["No date"]);
+  assert.deepEqual([result.no_due_date[0].due_at, result.no_due_date[0].points_possible], [null, 100]);
   assert.match(result.courses[1].problem, /doesn't let this account/);
   assert.deepEqual(names((await due({ days: 60 })).due), ["Sooner", "Later", "Far off"]);
   assert.deepEqual(readdirSync(folder), []);
@@ -73,7 +76,26 @@ test("corrections: ignore, change a date, add work and keep a note", async (t) =
   assert.ok(result.due[1].canvas_due_at > result.due[1].due_at);
   assert.deepEqual(names(result.ignored), ["Sooner"]);
   assert.equal(result.courses[0].note, "Only labs count");
-  assert.equal(result.courses[0].undated, 0);
+  assert.deepEqual(result.no_due_date, []);
+});
+
+test("corrections also apply to past due and undated work", async (t) => {
+  const { due, correct } = await connect(t);
+  await correct({ action: "ignore", assignment_id: 7 });
+  await correct({ action: "ignore", assignment_id: 8 });
+  await correct({ action: "change_date", assignment_id: 1, due_at: inDays(-2).slice(0, 10) });
+  const result = await due();
+  assert.deepEqual([names(result.past_due), result.no_due_date], [["Later"], []]);
+  assert.deepEqual(names(result.ignored), ["On paper, past", "No date"]);
+});
+
+test("every unfinished assignment is listed once, or is due after the days asked for", () => {
+  const states = [{}, { missing: true }, { submitted_at: inDays(-1) }, { excused: true }, { workflow_state: "graded" }];
+  const assignments = [null, -100, -1, 1, 100].flatMap((days, i) =>
+    states.map((submission, j) => ({ id: i * 10 + j, name: `${days} ${j}`, due_at: days && inDays(days), submission }))
+  );
+  const { due, missing, past_due, no_due_date } = whatsDue([{ id: 1, assignments }], {}, { days: 14 });
+  assert.deepEqual([due, missing, past_due, no_due_date].map(names), [["1 0", "1 1"], ["-100 1", "-1 1", "null 1"], ["-100 0", "-1 0"], ["null 0"]]);
 });
 
 test("corrections can be undone one at a time", async (t) => {
