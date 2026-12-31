@@ -159,10 +159,10 @@ function nextPage(link) {
 }
 
 function createApi(send, { hidden = new Map() } = {}) {
-  const getAll = async (path) => {
+  const getAll = async (path, { pages = MAX_PAGES } = {}) => {
     let url = apiUrl(path);
     const items = [];
-    for (let n = 0; url && n < MAX_PAGES; n++) {
+    for (let n = 0; url && n < pages; n++) {
       const response = await request(send, url);
       checkResponse(response, path);
       if (!Array.isArray(response.body)) return { data: response.body, truncated: false };
@@ -176,12 +176,14 @@ function createApi(send, { hidden = new Map() } = {}) {
     if (truncated) throw new UntError("Canvas has more results than this tool can read.");
     return data;
   };
-  const getList = async (path) => {
-    const items = await get(path);
+  const asList = (items, path) => {
     if (!Array.isArray(items)) throw new UntError(`Canvas sent an unexpected answer for ${path.split("?")[0]}.`);
     return items;
   };
-  return { getAll, get, getList, hidden };
+  const getList = async (path) => asList(await get(path), path);
+  /** Only the page that `path` names. The caller has to know how many there are. */
+  const getPage = async (path) => asList((await getAll(path, { pages: 1 })).data, path);
+  return { getAll, get, getList, getPage, hidden };
 }
 
 /**
