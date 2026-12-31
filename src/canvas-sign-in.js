@@ -5,6 +5,7 @@ const BROKER = "https://sso.canvaslms.com";
 // UNT's own address at Instructure's sign-in service.
 const IDENTITY = "https://111a296d-3e92-44b1-9d7e-e70456b79a40.iad.login.instructure.com";
 const MICROSOFT = "https://login.microsoftonline.com";
+const ACCOUNT = "/api/v1/users/self";
 const REQUEST_MS = 15_000;
 
 const AUTHENTICATE = `${IDENTITY}/am/json/realms/root/realms/alpha/authenticate`;
@@ -149,9 +150,14 @@ export function signInDirectly(http, { login, sending, accepted, rejected, asked
     if (page.url.origin !== HOME) return null;
     const form = formWith(page, "SAMLResponse");
     if (form) return { form };
-    return through && page.url.pathname === "/" ? { result: HOME } : null;
+    return through && page.url.pathname === ACCOUNT ? { result: HOME } : null;
   };
   // Anything else on the way, such as Duo, comes only after the password was right.
   const leaves = ({ host }) => (sent && host.endsWith(".duosecurity.com") ? accepted() : null);
-  return walk(http, `${HOME}/login/saml`, { origins: [HOME, IDENTITY, BROKER, MICROSOFT], next, leaves, instead: skipBroker });
+  // The dashboard takes over a second, and this shows as well that the sign-in got through.
+  const instead = (url) => {
+    const to = new URL(skipBroker(url) ?? url);
+    return through && to.origin === HOME && to.pathname === "/" ? `${HOME}${ACCOUNT}` : to.href;
+  };
+  return walk(http, `${HOME}/login/saml`, { origins: [HOME, IDENTITY, BROKER, MICROSOFT], next, leaves, instead });
 }
