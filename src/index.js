@@ -6,6 +6,7 @@ import { SavedSignIn } from "./saved-sign-in.js";
 import { savedCanvasLogin, SavedLogin } from "./saved-login.js";
 import { Session } from "./session.js";
 import { stopWithClient } from "./shutdown.js";
+import { openUpdate } from "./update.js";
 import { Updates } from "./updates.js";
 
 const HELP = `unt-student-mcp ${version}
@@ -75,6 +76,8 @@ if (flag === "--help") {
   stopWithClient(session);
   // Someone who turned a thing off must not get it because of how they wrote it.
   const isOn = (setting) => !/^\s*(false|0|off|no)\s*$/i.test(process.env[setting] ?? "");
-  const updates = isOn("UNT_UPDATE_CHECK") ? new Updates(version, { extension: process.env.UNT_EXTENSION === "true" }) : null;
-  await createServer(session, { canvas: isOn("UNT_CANVAS"), updates }).connect(new StdioServerTransport());
+  const extension = process.env.UNT_EXTENSION === "true";
+  const tool = extension && process.platform === "win32";
+  const updates = isOn("UNT_UPDATE_CHECK") ? new Updates(version, { extension, tool }) : null;
+  await createServer(session, { canvas: isOn("UNT_CANVAS"), updates, openUpdate: tool ? () => openUpdate() : undefined }).connect(new StdioServerTransport());
 }

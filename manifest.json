@@ -86,6 +86,10 @@
     {
       "name": "sign_out",
       "description": "Forget the current UNT session"
+    },
+    {
+      "name": "update",
+      "description": "Open the install window for the latest version (Windows)"
     }
   ],
   "user_config": {

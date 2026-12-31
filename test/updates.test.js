@@ -83,6 +83,7 @@ test("the notice says how to update this kind of install", async () => {
     return (await tool()).content[1].text;
   };
   assert.match(await notice({ extension: true }), /latest\/download\/unt-student-mcp\.mcpb and double-click/);
+  assert.match(await notice({ extension: true, tool: true }), /call the update tool/);
   assert.match(await notice(), /npm install --global git\+https/);
 });
 

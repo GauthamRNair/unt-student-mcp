@@ -27,12 +27,12 @@ async function withSession(t, session, options) {
 test("starts over stdio and matches the extension manifest", async (t) => {
   const client = await connect(
     t,
-    new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("src/index.js", root))] })
+    new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("src/index.js", root))], env: { ...process.env, UNT_EXTENSION: "true" } })
   );
   const manifest = json("manifest.json");
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), manifest.tools.map((tool) => tool.name));
-  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || ["sign_in", "sign_out", "correct_whats_due"].includes(tool.name)));
+  assert.deepEqual(tools.map((tool) => tool.name), manifest.tools.map((tool) => tool.name).filter((name) => name !== "update" || process.platform === "win32"));
+  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint || ["sign_in", "sign_out", "correct_whats_due", "update"].includes(tool.name)));
   assert.equal(client.getServerVersion().version, manifest.version);
   assert.equal(manifest.version, json("package.json").version);
 });

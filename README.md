@@ -23,7 +23,15 @@ You need Google Chrome or Microsoft Edge. On Linux, Chromium also works.
 
 ### Claude Desktop
 
-[Download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and double-click it.
+**Windows:** open PowerShell from the Start menu, paste this and press Enter. Claude opens an install window, where you select **Install**.
+
+```powershell
+cd $env:TEMP; curl.exe -fLO https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb; start claude-desktop unt-student-mcp.mcpb
+```
+
+Or [download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and drag it onto the **Extensions** page in Claude's settings. Double-clicking it doesn't work for now, because Claude for Windows doesn't register that type of file.
+
+**Mac:** [download the extension](https://github.com/GauthamRNair/unt-student-mcp/releases/latest/download/unt-student-mcp.mcpb) and double-click it.
 
 ### Other apps
 
@@ -68,7 +76,7 @@ To update later, run the `npm install` command again.
 
 ### Updates
 
-When a new version is out, your assistant tells you, and how to get it. Nothing updates by itself. To turn this off, use **Update notices** in the extension's settings, or set `UNT_UPDATE_CHECK` to `false`.
+When a new version is out, your assistant tells you, and how to get it. In Claude Desktop on Windows, say yes and it opens the install window for you. You don't have to remove the old version, and your settings are kept. Nothing updates by itself. To turn this off, use **Update notices** in the extension's settings, or set `UNT_UPDATE_CHECK` to `false`.
 
 ## Signing in
 
@@ -130,6 +138,7 @@ It is only filled in on `login.microsoftonline.com`. `unt-student-mcp --forget-l
 | --- | --- |
 | `sign_in` | Opens a window to sign in by hand, if you agree |
 | `sign_out` | Forgets the current session |
+| `update` | Opens the install window for the latest version. Only in Claude Desktop on Windows |
 
 Asking the same thing again within 5 minutes uses the last answer, and says when it was read. If that answer is over a minute old, the server also reads the site again in the background for next time. Ask for the latest, and your assistant can set `fresh` to read the site right away.
 

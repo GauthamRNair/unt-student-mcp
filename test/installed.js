@@ -12,5 +12,6 @@ const { tools } = await client.listTools();
 await client.close();
 
 const names = (list) => list.map((tool) => tool.name).join(", ");
-if (names(tools) !== names(manifest.tools)) throw new Error(`Unexpected tools: ${names(tools)}`);
+// Only the extension on Windows can open its own update, and this starts the server without the extension.
+if (names(tools) !== names(manifest.tools.filter(({ name }) => name !== "update"))) throw new Error(`Unexpected tools: ${names(tools)}`);
 console.log(`${client.getServerVersion().version} works with ${tools.length} tools.`);
