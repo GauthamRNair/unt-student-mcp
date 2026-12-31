@@ -17,11 +17,12 @@ export async function currentCourses(api) {
 
 /** Every assignment in the courses the user is taking this term. */
 export async function termWork(api, courses) {
+  const current = courses ?? (await currentCourses(api));
   return Promise.all(
-    (courses ?? (await currentCourses(api))).map(async ({ id, course_code, name }) => {
+    current.map(async ({ id, course_code, name }) => {
       const course = { id, code: course_code ?? null, name: name ?? null };
       try {
-        return { ...course, assignments: (await courseWork(api, id)).assignments };
+        return { ...course, assignments: (await courseWork(api, id, { together: current.length })).assignments };
       } catch (error) {
         if (!(error instanceof CanvasRefused)) throw error;
         return { ...course, assignments: null };

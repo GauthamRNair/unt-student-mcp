@@ -134,3 +134,23 @@ test("dates in US Central follow daylight saving time", () => {
   assert.equal(centralToUtc("2030-02-01T25:00"), null);
   assert.equal(centralToUtc("tomorrow"), null);
 });
+
+test("courses read together share the parts", async () => {
+  const term = { name: "Now", start_at: inDays(-30), end_at: inDays(30) };
+  const read = async (count) => {
+    const parts = [];
+    const groups = Array.from({ length: 9 }, (_, n) => ({ id: n + 1, assignments: [{ id: 100 + n, submission: {} }] }));
+    const api = {
+      getList: async (path) => (path.startsWith("/api/v1/courses?") ? Array.from({ length: count }, (_, n) => ({ id: n + 1, term })) : groups),
+      getPage: async (path) => {
+        const { searchParams } = new URL(path, "https://example.test");
+        const size = Number(searchParams.get("per_page"));
+        parts.push(path);
+        return groups.slice((searchParams.get("page") - 1) * size, searchParams.get("page") * size);
+      },
+    };
+    for (const { assignments } of await termWork(api)) assert.equal(assignments.length, 9);
+    return parts.length;
+  };
+  assert.deepEqual([await read(1), await read(4), await read(6)], [9, 8, 0]);
+});
