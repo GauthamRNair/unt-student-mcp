@@ -44,6 +44,13 @@ test("limits transactions", async (t) => {
   assert.deepEqual(JSON.parse(content[0].text)[0].transactions, [{ amount: 1 }]);
 });
 
+test("answers have no indentation, and line breaks in the text survive", async (t) => {
+  const accounts = [{ name: "Flex\nand more", balance: 1, transactions: [{ amount: 1 }] }];
+  const client = await withSession(t, { read: async () => accounts });
+  const { content } = await client.callTool({ name: "get_meal_plan" });
+  assert.equal(content[0].text, '[{"name":"Flex\\nand more","balance":1,"transactions":[{"amount":1}]}]');
+});
+
 test("totals units and flags notices for classes still listed", async (t) => {
   const schedule = {
     term: "2030 Spring",
