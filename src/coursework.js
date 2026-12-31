@@ -33,10 +33,13 @@ export async function termWork(api, courses) {
 
 const isGraded = ({ submission }) => submission?.workflow_state === "graded";
 
-// Work that was never handed in can have a grade too, such as an automatic 0. Canvas still marks it as missing.
+// Canvas can mark work as missing and still grade it. An automatic 0 leaves something to do. Full points, which
+// teachers give for work done in class, don't.
 function isDone(assignment) {
-  const { submission } = assignment;
-  return Boolean(submission?.excused || submission?.submitted_at || (isGraded(assignment) && !submission.missing));
+  const { submission, points_possible } = assignment;
+  if (submission?.excused || submission?.submitted_at) return true;
+  if (!isGraded(assignment)) return false;
+  return !submission.missing || (submission.score > 0 && submission.score >= (points_possible ?? 0));
 }
 
 /**
